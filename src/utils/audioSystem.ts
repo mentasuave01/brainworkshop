@@ -195,7 +195,6 @@ const speak = (text: string): void => {
 
     if (selectedVoice) {
       utterance.voice = selectedVoice;
-      console.log(`[Audio] Using voice: ${selectedVoice.name}`);
     }
   }
 

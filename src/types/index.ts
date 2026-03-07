@@ -190,7 +190,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   trialsPerSession: 20,
   timePerTrial: 3000,
   stimulusDuration: 1000,
-  jaeggiMode: false,
+  jaeggiMode: true,
   increaseThreshold: 80,
   maintainThreshold: 50,
   decreaseStrikes: 3,

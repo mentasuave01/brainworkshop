@@ -2,6 +2,7 @@ import { onMount, onCleanup } from 'solid-js';
 import { gameStore, gameActions } from '../stores/gameStore';
 import { audioSystem } from '../utils/audioSystem';
 import { musicSystem } from '../utils/musicSystem';
+import { debugLogger } from '../utils/debugLogger';
 import { GAME_MODE_CONFIGS } from '../types';
 import './ResultScreen.css';
 
@@ -29,10 +30,12 @@ const ResultScreen = () => {
   });
 
   const handleContinue = () => {
+    debugLogger.logButtonPress('Next Session');
     gameActions.startNewSession(session()?.gameMode, gameStore.isManualMode);
   };
 
   const handleBackToMenu = () => {
+    debugLogger.logButtonPress('Back to Menu');
     gameActions.returnToTitleScreen();
   };
 
@@ -48,6 +51,45 @@ const ResultScreen = () => {
       return Math.floor((s.endTime - s.startTime) / 1000);
     }
     return 0;
+  };
+
+  const getMatchesText = () => {
+    const s = session();
+    if (!s) return '0 / 0';
+
+    const modalities = GAME_MODE_CONFIGS[s.gameMode].modalities;
+    let totalMatches = 0;
+    let correctMatches = 0;
+
+    for (const trial of s.trials) {
+      if (trial.index < s.nBackLevel) continue;
+
+      const checkModality = (shouldMatch: boolean | undefined, match: boolean | null | undefined) => {
+        if (shouldMatch === true) {
+          totalMatches++;
+          if (match === true) {
+            correctMatches++;
+          }
+        }
+      };
+
+      if (modalities.includes('position')) checkModality(trial.positionShouldMatch, trial.positionMatch);
+      if (modalities.includes('sound')) checkModality(trial.soundShouldMatch, trial.soundMatch);
+      if (modalities.includes('color')) checkModality(trial.colorShouldMatch, trial.colorMatch);
+      if (modalities.includes('visual')) checkModality(trial.visualShouldMatch, trial.visualMatch);
+      if (modalities.includes('shape')) checkModality(trial.shapeShouldMatch, trial.shapeMatch);
+
+      if (s.gameMode.includes('arithmetic')) {
+        if (trial.arithmeticCorrectAnswer) {
+          totalMatches++;
+          if (trial.arithmeticAnswer === trial.arithmeticCorrectAnswer) {
+            correctMatches++;
+          }
+        }
+      }
+    }
+
+    return `${correctMatches} / ${totalMatches}`;
   };
 
   return (
@@ -105,7 +147,7 @@ const ResultScreen = () => {
         )}
 
         <div class="session-stats">
-          <p>Trials: {session()?.trials.length}</p>
+          <p>Matches: {getMatchesText()}</p>
           <p>Duration: {getDuration()}s</p>
         </div>
         <div class="button-group">

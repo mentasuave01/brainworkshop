@@ -138,6 +138,30 @@ const TitleScreen = () => {
             {GAME_MODE_CONFIGS[profile()?.currentGameMode || 'dual-nback'].description}
           </p>
 
+          {/* Scoring Mode Toggle */}
+          <div class="scoring-toggle-container">
+            <span class={`mode-label ${!(profile()?.config.jaeggiMode ?? true) ? 'active' : ''}`}>Normal</span>
+            <button
+              class={`mode-toggle ${(profile()?.config.jaeggiMode ?? true) ? 'manual' : ''}`}
+              onClick={() => {
+                const currentProfile = profile();
+                if (currentProfile) {
+                  gameActions.updateProfileConfig(currentProfile.id, {
+                    jaeggiMode: !currentProfile.config.jaeggiMode,
+                  });
+                }
+              }}
+              title={
+                (profile()?.config.jaeggiMode ?? true)
+                  ? 'Jaeggi scoring: (TP+TN) / (TP+TN+FP+FN)'
+                  : 'Normal scoring: TP / (TP+FP+FN)'
+              }
+            >
+              <span class="toggle-thumb" />
+            </button>
+            <span class={`mode-label ${(profile()?.config.jaeggiMode ?? true) ? 'active' : ''}`}>Jaeggi</span>
+          </div>
+
           {/* Mode Toggle */}
           <div class="mode-toggle-container">
             <span class={`mode-label ${!isManualMode() ? 'active' : ''}`}>Auto</span>

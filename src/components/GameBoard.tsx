@@ -72,34 +72,44 @@ const GameBoard = () => {
     }
   };
 
-  const [isStimulusVisible, setIsStimulusVisible] = createSignal(true);
+  const [isStimulusVisible, setIsStimulusVisible] = createSignal(false);
   let stimulusTimer: number | undefined;
+  let initialDelayTimer: number | undefined;
 
   // Start trial
   createEffect(() => {
     const trial = currentTrial();
     if (!trial || gameStore.isPaused) return;
 
-    // Clear previous timer if any
+    // Clear previous timers
     if (stimulusTimer) clearTimeout(stimulusTimer);
+    if (initialDelayTimer) clearTimeout(initialDelayTimer);
 
-    // Show stimulus
-    setIsStimulusVisible(true);
+    // Add a 1-second delay before the very first trial so the user can get ready
+    const isFirstTrial = trial.index === 0;
+    const startDelay = isFirstTrial ? 1000 : 0;
 
-    // Play sound
-    audioSystem.speak(trial.sound);
+    setIsStimulusVisible(false);
 
-    // Hide stimulus after duration
-    const duration = profile()?.config.stimulusDuration || 1000;
-    stimulusTimer = window.setTimeout(() => {
-      setIsStimulusVisible(false);
-    }, duration);
+    initialDelayTimer = window.setTimeout(() => {
+      // Show stimulus
+      setIsStimulusVisible(true);
 
-    // Auto-advance after time limit
-    if (trialTimer) clearTimeout(trialTimer);
-    trialTimer = window.setTimeout(() => {
-      gameActions.nextTrial();
-    }, profile()?.config.timePerTrial || 3000);
+      // Play sound
+      audioSystem.speak(trial.sound);
+
+      // Hide stimulus after duration
+      const duration = profile()?.config.stimulusDuration || 1000;
+      stimulusTimer = window.setTimeout(() => {
+        setIsStimulusVisible(false);
+      }, duration);
+
+      // Auto-advance after time limit
+      if (trialTimer) clearTimeout(trialTimer);
+      trialTimer = window.setTimeout(() => {
+        gameActions.nextTrial();
+      }, profile()?.config.timePerTrial || 3000);
+    }, startDelay);
   });
 
   // Update music settings when profile changes
@@ -131,6 +141,7 @@ const GameBoard = () => {
     window.removeEventListener('click', () => audioSystem.resume());
     if (trialTimer) clearTimeout(trialTimer);
     if (stimulusTimer) clearTimeout(stimulusTimer);
+    if (initialDelayTimer) clearTimeout(initialDelayTimer);
     musicSystem.stop();
   });
 

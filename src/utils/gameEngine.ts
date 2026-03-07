@@ -89,26 +89,46 @@ export function generateTrials(
       if (matchPatterns.position[i]) {
         trial.position = nBackTrial.position;
         trial.positionShouldMatch = true;
+      } else {
+        while (trial.position === nBackTrial.position) {
+          trial.position = Math.floor(Math.random() * POSITIONS);
+        }
       }
 
       if (matchPatterns.sound[i]) {
         trial.sound = nBackTrial.sound;
         trial.soundShouldMatch = true;
+      } else {
+        while (trial.sound === nBackTrial.sound) {
+          trial.sound = soundSet[Math.floor(Math.random() * soundSet.length)];
+        }
       }
 
       if (matchPatterns.color?.[i] && trial.color && nBackTrial.color) {
         trial.color = nBackTrial.color;
         trial.colorShouldMatch = true;
+      } else if (trial.color && nBackTrial.color) {
+        while (trial.color === nBackTrial.color) {
+          trial.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+        }
       }
 
       if (matchPatterns.shape?.[i] && trial.shape && nBackTrial.shape) {
         trial.shape = nBackTrial.shape;
         trial.shapeShouldMatch = true;
+      } else if (trial.shape && nBackTrial.shape) {
+        while (trial.shape === nBackTrial.shape) {
+          trial.shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
+        }
       }
 
       if (matchPatterns.visual?.[i] && trial.visualCue && nBackTrial.visualCue) {
         trial.visualCue = nBackTrial.visualCue;
         trial.visualShouldMatch = true;
+      } else if (trial.visualCue && nBackTrial.visualCue) {
+        while (trial.visualCue === nBackTrial.visualCue) {
+          trial.visualCue = soundSet[Math.floor(Math.random() * soundSet.length)];
+        }
       }
     }
 

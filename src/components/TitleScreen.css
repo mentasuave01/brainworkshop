@@ -147,6 +147,15 @@
   transform: scale(0.95);
 }
 
+/* Scoring Mode Toggle */
+.scoring-toggle-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0 4px 0;
+}
+
 /* Mode Toggle */
 .mode-toggle-container {
   display: flex;

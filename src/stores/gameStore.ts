@@ -6,6 +6,7 @@ import {
   calculateSessionScore,
   determineNextLevel,
 } from '../utils/gameEngine';
+import { debugLogger } from '../utils/debugLogger';
 
 interface GameStore {
   // Profiles
@@ -133,6 +134,18 @@ export const gameActions = {
       trialStartTime: Date.now(),
       timeRemaining: profile.config.timePerTrial,
     });
+
+    // Debug log: session start
+    const modeName = GAME_MODE_CONFIGS[mode].name;
+    debugLogger.logSessionStart(modeName, nBackLevel, trials.length, profile.config.jaeggiMode);
+    if (trials.length > 0) {
+      const t = trials[0];
+      debugLogger.logTrial(0, trials.length, t.position, t.sound, {
+        color: t.color,
+        shape: t.shape,
+        visualCue: t.visualCue,
+      });
+    }
   },
 
   recordResponse(
@@ -144,6 +157,9 @@ export const gameActions = {
     const trial =
       gameStore.currentSession.trials[gameStore.currentTrialIndex];
     if (!trial) return;
+
+    // Debug log: user input
+    debugLogger.logUserInput(modality);
 
     setGameStore(
       'currentSession',
@@ -169,6 +185,23 @@ export const gameActions = {
   nextTrial() {
     if (!gameStore.currentSession) return;
 
+    // Debug log: result of the trial that just ended
+    const prevTrial = gameStore.currentSession.trials[gameStore.currentTrialIndex];
+    if (prevTrial) {
+      // First N trials are non-scoreable (no N-back reference exists)
+      if (prevTrial.index < gameStore.currentSession.nBackLevel) {
+        debugLogger.logTrialSkipped(gameStore.currentTrialIndex);
+      } else {
+        debugLogger.logTrialResult(gameStore.currentTrialIndex, [
+          { name: 'position', shouldMatch: prevTrial.positionShouldMatch, userPressed: prevTrial.positionMatch },
+          { name: 'sound', shouldMatch: prevTrial.soundShouldMatch, userPressed: prevTrial.soundMatch },
+          { name: 'color', shouldMatch: prevTrial.colorShouldMatch, userPressed: prevTrial.colorMatch },
+          { name: 'visual', shouldMatch: prevTrial.visualShouldMatch, userPressed: prevTrial.visualMatch },
+          { name: 'shape', shouldMatch: prevTrial.shapeShouldMatch, userPressed: prevTrial.shapeMatch },
+        ]);
+      }
+    }
+
     const nextIndex = gameStore.currentTrialIndex + 1;
 
     if (nextIndex >= gameStore.currentSession.trials.length) {
@@ -179,6 +212,14 @@ export const gameActions = {
         currentTrialIndex: nextIndex,
         trialStartTime: Date.now(),
         timeRemaining: gameStore.currentSession.config.timePerTrial,
+      });
+
+      // Debug log: new trial stimulus
+      const t = gameStore.currentSession.trials[nextIndex];
+      debugLogger.logTrial(nextIndex, gameStore.currentSession.trials.length, t.position, t.sound, {
+        color: t.color,
+        shape: t.shape,
+        visualCue: t.visualCue,
       });
     }
   },
@@ -243,6 +284,16 @@ export const gameActions = {
       isPlaying: false,
       showingResult: true,
     });
+
+    // Debug log: session end
+    const passed = scores.totalScore >= (gameStore.currentSession?.config.increaseThreshold ?? 80);
+    debugLogger.logSessionEnd(scores.totalScore, passed, {
+      position: scores.positionScore,
+      sound: scores.soundScore,
+      color: scores.colorScore,
+      visual: scores.visualScore,
+      arithmetic: scores.arithmeticScore,
+    }, gameStore.currentSession?.config.jaeggiMode ?? true);
 
     // Save to localStorage
     gameActions.saveToLocalStorage();
