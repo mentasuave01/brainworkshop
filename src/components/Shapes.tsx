@@ -1,46 +1,18 @@
-// Shape SVG components for Quad N-back mode
+import { Match, Switch } from 'solid-js';
 
-interface ShapeProps {
-    color: string;
-    className?: string;
-}
-
-export const ShapeCircle = ({ color, className }: ShapeProps) => (
-    <svg viewBox="0 0 100 100" class={className}>
-        <circle cx="50" cy="50" r="45" fill={color} />
-    </svg>
+/** The colored shape shown in Quad mode */
+export const Shape = (props: { shape: string; color: string }) => (
+  <svg class="stimulus-shape" viewBox="0 0 100 100" style={{ fill: props.color }} aria-hidden="true">
+    <Switch fallback={<circle cx="50" cy="50" r="44" />}>
+      <Match when={props.shape === 'triangle'}>
+        <polygon points="50,6 96,92 4,92" />
+      </Match>
+      <Match when={props.shape === 'square'}>
+        <rect x="9" y="9" width="82" height="82" />
+      </Match>
+      <Match when={props.shape === 'diamond'}>
+        <polygon points="50,2 98,50 50,98 2,50" />
+      </Match>
+    </Switch>
+  </svg>
 );
-
-export const ShapeTriangle = ({ color, className }: ShapeProps) => (
-    <svg viewBox="0 0 100 100" class={className}>
-        <polygon points="50,5 95,95 5,95" fill={color} />
-    </svg>
-);
-
-export const ShapeSquare = ({ color, className }: ShapeProps) => (
-    <svg viewBox="0 0 100 100" class={className}>
-        <rect x="5" y="5" width="90" height="90" fill={color} />
-    </svg>
-);
-
-export const ShapeDiamond = ({ color, className }: ShapeProps) => (
-    <svg viewBox="0 0 100 100" class={className}>
-        <polygon points="50,5 95,50 50,95 5,50" fill={color} />
-    </svg>
-);
-
-// Helper to render shape by name
-export const Shape = ({ shape, color, className }: { shape: string; color: string; className?: string }) => {
-    switch (shape) {
-        case 'circle':
-            return <ShapeCircle color={color} className={className} />;
-        case 'triangle':
-            return <ShapeTriangle color={color} className={className} />;
-        case 'square':
-            return <ShapeSquare color={color} className={className} />;
-        case 'diamond':
-            return <ShapeDiamond color={color} className={className} />;
-        default:
-            return <ShapeCircle color={color} className={className} />;
-    }
-};

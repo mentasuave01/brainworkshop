@@ -1,271 +1,166 @@
-import { createEffect, onMount, onCleanup, For, Show, createSignal } from 'solid-js';
+import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { gameStore, gameActions } from '../stores/gameStore';
 import { audioSystem } from '../utils/audioSystem';
-import { musicSystem } from '../utils/musicSystem';
-import { GAME_MODE_CONFIGS } from '../types';
+import { startTrialTimer } from '../utils/trialTimer';
+import { MODALITY_INFO, shortModeName } from '../utils/modalities';
+import { hasModifier } from '../utils/keyboard';
+import { GAME_MODE_CONFIGS, type ModalityType } from '../types';
+import { Icon } from './Icons';
 import { Shape } from './Shapes';
 import PauseModal from './PauseModal';
 import './GameBoard.css';
 
+/** Time to get ready before the first trial and after a pause */
+const GET_READY_MS = 1000;
+
+/** Grid cells in reading order. The center has no position of its own. */
+const CELLS = [0, 1, 2, 3, null, 4, 5, 6, 7];
+
 const GameBoard = () => {
-  let trialTimer: number | undefined;
+  const [isStimulusVisible, setIsStimulusVisible] = createSignal(false);
 
-  const currentTrial = () => gameActions.getCurrentTrial();
-  const profile = () => gameActions.getActiveProfile();
+  // This screen is only shown while a session is running
+  const session = () => gameStore.currentSession!;
+  const trial = () => gameActions.getCurrentTrial();
+  const config = () => gameActions.getActiveProfile()?.config;
+  const modalities = () => GAME_MODE_CONFIGS[session().gameMode].modalities;
+  const stimulusColor = () => {
+    const color = trial()?.color;
+    return color ? `var(--stimulus-${color})` : undefined;
+  };
 
-  // Input handler
-  const handleInput = (type: 'position' | 'sound' | 'color' | 'visual' | 'shape' | 'pause') => {
-    // Resume audio context on first interaction
-    audioSystem.resume();
+  const answer = (modality: ModalityType) => {
+    if (modalities().includes(modality)) gameActions.recordResponse(modality);
+  };
 
-    if (gameStore.isPaused) {
-      if (type === 'pause') {
-        // If we wanted to toggle pause here, we could.
-        // But currently pause is handled by ESC or the modal.
-      }
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.repeat || hasModifier(e) || gameStore.isPaused) return;
+    if (e.key === 'Escape') {
+      // Without this the browser would close the pause dialog it just opened
+      e.preventDefault();
+      gameActions.pauseSession();
       return;
     }
-
-    switch (type) {
-      case 'position':
-        gameActions.recordResponse('position', true);
-        break;
-      case 'sound':
-        gameActions.recordResponse('sound', true);
-        break;
-      case 'color':
-        gameActions.recordResponse('color', true);
-        break;
-      case 'visual':
-        gameActions.recordResponse('visual', true);
-        break;
-      case 'shape':
-        gameActions.recordResponse('shape', true);
-        break;
-      case 'pause':
-        gameActions.pauseSession();
-        break;
-    }
+    const key = e.key.toUpperCase();
+    const modality = modalities().find((m) => MODALITY_INFO[m].key === key);
+    if (modality) answer(modality);
   };
-
-  // Keyboard handler
-  const handleKeyDown = (e: KeyboardEvent) => {
-    switch (e.key.toUpperCase()) {
-      case 'A':
-        handleInput('position');
-        break;
-      case 'L':
-        handleInput('sound');
-        break;
-      case 'F':
-        handleInput('color');
-        break;
-      case 'S':
-        handleInput('visual');
-        break;
-      case 'J':
-        handleInput('shape');
-        break;
-      case 'ESCAPE':
-        handleInput('pause');
-        break;
-    }
-  };
-
-  const [isStimulusVisible, setIsStimulusVisible] = createSignal(false);
-  let stimulusTimer: number | undefined;
-  let initialDelayTimer: number | undefined;
-
-  // Start trial
-  createEffect(() => {
-    const trial = currentTrial();
-    if (!trial || gameStore.isPaused) return;
-
-    // Clear previous timers
-    if (stimulusTimer) clearTimeout(stimulusTimer);
-    if (initialDelayTimer) clearTimeout(initialDelayTimer);
-
-    // Add a 1-second delay before the very first trial so the user can get ready
-    const isFirstTrial = trial.index === 0;
-    const startDelay = isFirstTrial ? 1000 : 0;
-
-    setIsStimulusVisible(false);
-
-    initialDelayTimer = window.setTimeout(() => {
-      // Show stimulus
-      setIsStimulusVisible(true);
-
-      // Play sound
-      audioSystem.speak(trial.sound);
-
-      // Hide stimulus after duration
-      const duration = profile()?.config.stimulusDuration || 1000;
-      stimulusTimer = window.setTimeout(() => {
-        setIsStimulusVisible(false);
-      }, duration);
-
-      // Auto-advance after time limit
-      if (trialTimer) clearTimeout(trialTimer);
-      trialTimer = window.setTimeout(() => {
-        gameActions.nextTrial();
-      }, profile()?.config.timePerTrial || 3000);
-    }, startDelay);
-  });
-
-  // Update music settings when profile changes
-  createEffect(() => {
-    const p = profile();
-    if (p) {
-      musicSystem.setEnabled(p.config.useMusic);
-      musicSystem.setVolume(p.config.musicVolume);
-    }
-  });
 
   onMount(() => {
     window.addEventListener('keydown', handleKeyDown);
-    // Also resume on click
-    window.addEventListener('click', () => audioSystem.resume());
-
-    // Start music
-    // Music is now handled in ResultScreen.tsx as per user request
-    // const p = profile();
-    // if (p && p.config.useMusic) {
-    //   const categories = ['advance', 'good', 'great'] as const;
-    //   const category = categories[Math.floor(Math.random() * categories.length)];
-    //   musicSystem.play(category);
-    // }
+    audioSystem.resume();
+    audioSystem.preload(session().trials.map((t) => t.sound));
   });
+  onCleanup(() => window.removeEventListener('keydown', handleKeyDown));
 
-  onCleanup(() => {
-    window.removeEventListener('keydown', handleKeyDown);
-    window.removeEventListener('click', () => audioSystem.resume());
-    if (trialTimer) clearTimeout(trialTimer);
-    if (stimulusTimer) clearTimeout(stimulusTimer);
-    if (initialDelayTimer) clearTimeout(initialDelayTimer);
-    musicSystem.stop();
-  });
+  // Run one trial at a time. Pausing cancels it; resuming shows it again.
+  createEffect(
+    on(
+      () => [session().id, gameStore.currentTrialIndex, gameStore.isPaused] as const,
+      ([, index, isPaused], previous) => {
+        const current = trial();
+        if (isPaused || !current) return;
+
+        const needsPreparation = index === 0 || previous?.[2] === true;
+        const cancelTimer = startTrialTimer({
+          delay: needsPreparation ? GET_READY_MS : 0,
+          stimulusDuration: session().config.stimulusDuration,
+          timePerTrial: session().config.timePerTrial,
+          onShow: () => {
+            setIsStimulusVisible(true);
+            audioSystem.speak(current.sound);
+          },
+          onHide: () => setIsStimulusVisible(false),
+          onEnd: () => gameActions.nextTrial(),
+        });
+
+        onCleanup(() => {
+          cancelTimer();
+          setIsStimulusVisible(false);
+          audioSystem.cancel();
+        });
+      }
+    )
+  );
 
   return (
-    <div class={`game-board mode-${gameStore.currentSession?.gameMode || 'none'}`}>
-      <Show when={gameStore.isPaused}>
-        <PauseModal
-          onResume={() => gameActions.resumeSession()}
-          onQuit={() => {
-            gameActions.returnToTitleScreen();
-          }}
+    <div class="game" classList={{ colored: modalities().includes('color'), quad: modalities().includes('shape') }}>
+      <header class="game-header">
+        <button class="icon-button" aria-label="Pause" onClick={() => gameActions.pauseSession()}>
+          <Icon name="pause" />
+        </button>
+        <h1>{shortModeName(session().gameMode)} {session().nBackLevel}-back</h1>
+        <span class="trial-count">
+          {gameStore.currentTrialIndex + 1} / {session().trials.length}
+        </span>
+        <progress
+          aria-label="Session progress"
+          max={session().trials.length}
+          value={gameStore.currentTrialIndex + 1}
         />
-      </Show>
+      </header>
 
-      <div class="game-header">
-        <span class="game-type">
-          {GAME_MODE_CONFIGS[gameStore.currentSession?.gameMode || 'dual-nback'].name}
-        </span>
-        <span class="game-level">
-          {gameStore.currentSession?.nBackLevel || profile()?.currentNBackLevel || 2}-Back
-        </span>
-      </div>
-
-      <div class="game-grid">
-        <For each={Array(9).fill(0)}>
-          {(_, index) => {
-            // Map grid index (0-8) to game position (0-7)
-            // Grid indices:
-            // 0 1 2
-            // 3 4 5
-            // 6 7 8
-            // Center is 4.
-            // If index < 4, gamePos = index
-            // If index > 4, gamePos = index - 1
-            // If index === 4, it's the center (no game pos)
-
-            const isCenter = index() === 4;
-            const gamePos = index() < 4 ? index() : index() - 1;
-
-            return (
-              <div
-                class="grid-square"
-                classList={{
-                  active: !isCenter && currentTrial()?.position === gamePos && isStimulusVisible(),
-                  center: isCenter
-                }}
-                style={{
-                  visibility: isCenter && !profile()?.config.auditoryImpairment ? 'hidden' : 'visible'
-                }}
-              >
-                {!isCenter && currentTrial()?.position === gamePos && isStimulusVisible() && (
-                  currentTrial()?.shape && currentTrial()?.color ? (
-                    <Shape
-                      shape={currentTrial()!.shape!}
-                      color={currentTrial()!.color!}
-                      className="shape-svg"
-                    />
-                  ) : currentTrial()?.color ? (
+      <main class="board-area">
+        <div class="board">
+          <For each={CELLS}>
+            {(position) => (
+              <Show when={position !== null} fallback={
+                <div class="board-center">
+                  <Show when={isStimulusVisible() && config()?.auditoryImpairment}>
+                    <span class="caption">{trial()?.sound}</span>
+                  </Show>
+                  <Show when={session().config.variableNBack && gameActions.canRespond()}>
+                    <span class="variable-level">{trial()?.nBackLevel}-back</span>
+                  </Show>
+                </div>
+              }>
+                {(() => {
+                  const isActive = () => isStimulusVisible() && trial()?.position === position;
+                  return (
                     <div
-                      class="colored-square"
-                      style={{ 'background-color': currentTrial()?.color }}
-                    />
-                  ) : null
-                )}
-              </div>
-            );
-          }}
-        </For>
-
-        <div class="center-display">
-          {/* Show current sound as text only if auditory impairment is enabled */}
-          {currentTrial()?.sound && !currentTrial()?.visualCue && profile()?.config.auditoryImpairment && (
-            <div class="sound-indicator">{currentTrial()?.sound}</div>
-          )}
-
-          {currentTrial()?.visualCue && (
-            <div class="visual-cue">{currentTrial()?.visualCue}</div>
-          )}
-          {currentTrial()?.arithmeticNumber !== undefined && (
-            <div class="arithmetic-display">
-              <div class="number">{currentTrial()?.arithmeticNumber}</div>
-              <div class="operation">{currentTrial()?.arithmeticOperation}</div>
-            </div>
-          )}
+                      class="cell"
+                      classList={{ active: isActive() }}
+                      style={{ '--stimulus': stimulusColor() }}
+                    >
+                      <Show when={isActive() && trial()?.shape}>
+                        <Shape shape={trial()!.shape!} color={stimulusColor()!} />
+                      </Show>
+                    </div>
+                  );
+                })()}
+              </Show>
+            )}
+          </For>
         </div>
+      </main>
+
+      <p class="game-status" aria-live="polite">
+        {gameStore.currentTrialIndex < session().nBackLevel ? 'Just remember, nothing to match yet' : ''}
+      </p>
+
+      <div class="answers" style={{ '--answers': modalities().length }}>
+        <For each={modalities()}>
+          {(modality) => (
+            <button
+              class="answer"
+              classList={{
+                pressed: !config()?.disableVisualInputConfirmation && !!trial()?.[`${modality}Match`],
+              }}
+              disabled={gameStore.currentTrialIndex < session().nBackLevel}
+              onClick={() => answer(modality)}
+            >
+              <Icon name={modality} size={26} />
+              <span>{MODALITY_INFO[modality].label}</span>
+              <kbd>{MODALITY_INFO[modality].key}</kbd>
+            </button>
+          )}
+        </For>
       </div>
 
-
-      <div class="controls-hint">
-        {GAME_MODE_CONFIGS[gameStore.currentSession?.gameMode || 'dual-nback'].modalities.includes('position') && (
-          <span
-            classList={{ active: !profile()?.config.disableVisualInputConfirmation && !!currentTrial()?.positionMatch }}
-            onClick={() => handleInput('position')}
-          >
-            A: Position
-          </span>
-        )}
-        {GAME_MODE_CONFIGS[gameStore.currentSession?.gameMode || 'dual-nback'].modalities.includes('sound') && (
-          <span
-            classList={{ active: !profile()?.config.disableVisualInputConfirmation && !!currentTrial()?.soundMatch }}
-            onClick={() => handleInput('sound')}
-          >
-            L: Sound
-          </span>
-        )}
-        {GAME_MODE_CONFIGS[gameStore.currentSession?.gameMode || 'dual-nback'].modalities.includes('color') && (
-          <span
-            classList={{ active: !profile()?.config.disableVisualInputConfirmation && !!currentTrial()?.colorMatch }}
-            onClick={() => handleInput('color')}
-          >
-            F: Color
-          </span>
-        )}
-        {GAME_MODE_CONFIGS[gameStore.currentSession?.gameMode || 'dual-nback'].modalities.includes('shape') && (
-          <span
-            classList={{ active: !profile()?.config.disableVisualInputConfirmation && !!currentTrial()?.shapeMatch }}
-            onClick={() => handleInput('shape')}
-          >
-            J: Shape
-          </span>
-        )}
-        <span onClick={() => handleInput('pause')}>ESC: Pause</span>
-      </div>
-    </div >
+      <Show when={gameStore.isPaused}>
+        <PauseModal />
+      </Show>
+    </div>
   );
 };
 

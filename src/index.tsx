@@ -1,7 +1,6 @@
 /* @refresh reload */
 import { render } from 'solid-js/web';
 import App from './App';
-import 'chartist/dist/index.css';
 
 const root = document.getElementById('root');
 

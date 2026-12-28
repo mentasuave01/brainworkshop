@@ -1,110 +1,144 @@
-import { Component, createEffect, onCleanup, createMemo, Show } from 'solid-js';
-import { LineChart, Svg } from 'chartist';
-import { gameStore } from '../../stores/gameStore';
+import { For, Show, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
+import { dateFromKey, type DaySummary } from '../../utils/history';
 
-const ProgressGraph: Component = () => {
-    let chartContainer: HTMLDivElement | undefined;
-    let chartInstance: LineChart | null = null;
+const HEIGHT = 240;
+const MARGIN = { top: 24, right: 28, bottom: 32, left: 28 };
 
-    const activeProfile = createMemo(() =>
-        gameStore.profiles.find(p => p.id === gameStore.activeProfileId)
-    );
+const formatDate = (key: string) =>
+  dateFromKey(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const formatLevel = (level: number) => String(Math.round(level * 10) / 10);
 
-    const graphData = createMemo(() => {
-        const profile = activeProfile();
-        if (!profile) return { labels: [], data: [] };
+const ProgressGraph = (props: { days: DaySummary[] }) => {
+  let container!: HTMLDivElement;
+  const [width, setWidth] = createSignal(600);
+  const [selected, setSelected] = createSignal<number | null>(null);
 
-        // Sort dates ascending for the graph
-        const dates = Object.keys(profile.dailyStats).sort((a, b) => a.localeCompare(b));
+  onMount(() => {
+    const observer = new ResizeObserver(() => setWidth(container.clientWidth));
+    observer.observe(container);
+    onCleanup(() => observer.disconnect());
+  });
 
-        const data = dates.map(date => ({
-            x: date,
-            y: profile.dailyStats[date].averageNBack
-        }));
+  const right = () => width() - MARGIN.right;
+  const bottom = HEIGHT - MARGIN.bottom;
+  const maxLevel = () => Math.max(3, Math.ceil(Math.max(...props.days.map((d) => d.averageNBack))));
+  const y = (level: number) => bottom - (level / maxLevel()) * (bottom - MARGIN.top);
 
-        return { labels: dates, data };
+  // Real distance in time, so breaks between training days stay visible
+  const points = createMemo(() => {
+    const times = props.days.map((d) => dateFromKey(d.date).getTime());
+    const first = times[0];
+    const span = times[times.length - 1] - first;
+    return props.days.map((day, i) => ({
+      ...day,
+      x: span === 0
+        ? (MARGIN.left + right()) / 2
+        : MARGIN.left + ((times[i] - first) / span) * (right() - MARGIN.left),
+      y: y(day.averageNBack),
+    }));
+  });
+  const last = () => points()[points().length - 1];
+  const active = () => {
+    const index = selected();
+    return index === null ? undefined : points()[index];
+  };
+
+  const selectNearest = (e: PointerEvent) => {
+    const x = e.clientX - container.getBoundingClientRect().left;
+    let nearest = 0;
+    points().forEach((point, i) => {
+      if (Math.abs(point.x - x) < Math.abs(points()[nearest].x - x)) nearest = i;
     });
+    setSelected(nearest);
+  };
 
-    createEffect(() => {
-        if (!chartContainer) return;
+  const handleKeyDown = (e: KeyboardEvent) => {
+    const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const current = selected() ?? points().length - 1;
+    setSelected(Math.max(0, Math.min(points().length - 1, current + step)));
+  };
 
-        const { labels, data } = graphData();
+  return (
+    <>
+      <div
+        ref={container}
+        class="graph"
+        role="group"
+        tabindex="0"
+        aria-label="Average level per day. Use the left and right arrow keys to read each day."
+        onPointerMove={selectNearest}
+        onPointerDown={selectNearest}
+        onPointerLeave={() => setSelected(null)}
+        onFocus={() => setSelected((index) => index ?? points().length - 1)}
+        onBlur={() => setSelected(null)}
+        onKeyDown={handleKeyDown}
+      >
+        <svg width={width()} height={HEIGHT} aria-hidden="true">
+          <For each={Array.from({ length: maxLevel() + 1 }, (_, level) => level)}>
+            {(level) => (
+              <>
+                <line class="grid" x1={MARGIN.left} x2={right()} y1={y(level)} y2={y(level)} />
+                <text x={MARGIN.left - 10} y={y(level)} dy="0.35em" text-anchor="end">{level}</text>
+              </>
+            )}
+          </For>
+          <Show when={active()}>
+            {(point) => <line class="crosshair" x1={point().x} x2={point().x} y1={MARGIN.top} y2={bottom} />}
+          </Show>
+          <polyline class="series" points={points().map((p) => `${p.x},${p.y}`).join(' ')} />
+          <circle class="dot" cx={last().x} cy={last().y} r="5" />
+          <Show when={active()}>
+            {(point) => <circle class="dot" cx={point().x} cy={point().y} r="6" />}
+          </Show>
+          <Show when={!active()}>
+            <text class="end-label" x={last().x} y={last().y - 13} text-anchor="middle">
+              {formatLevel(last().averageNBack)}
+            </text>
+          </Show>
+          <Show when={points().length > 1} fallback={
+            <text x={last().x} y={HEIGHT - 8} text-anchor="middle">{formatDate(last().date)}</text>
+          }>
+            <text x={MARGIN.left} y={HEIGHT - 8}>{formatDate(points()[0].date)}</text>
+            <text x={right()} y={HEIGHT - 8} text-anchor="end">{formatDate(last().date)}</text>
+          </Show>
+        </svg>
+        <Show when={active()}>
+          {(point) => (
+            <div
+              class="graph-tooltip"
+              role="status"
+              style={{ left: `${Math.max(70, Math.min(width() - 70, point().x))}px` }}
+            >
+              <strong>{formatLevel(point().averageNBack)}-back</strong>
+              <span>
+                {formatDate(point().date)}, {point().sessions} {point().sessions === 1 ? 'session' : 'sessions'}
+              </span>
+            </div>
+          )}
+        </Show>
+      </div>
 
-        if (chartInstance) {
-            chartInstance.detach();
-        }
-
-        // Chartist requires a container element, not a canvas
-        // We'll need to change the ref to a div in the JSX
-        // But for now let's assume we change the JSX too.
-        // Wait, I need to change the JSX to use a div instead of canvas.
-        // Let's do that in a separate step or handle it here if I can replace the whole return.
-        // The tool allows replacing a chunk.
-        // I will replace the effect first, then the JSX.
-
-        // Actually, Chartist needs a selector or a DOM element.
-        // I can pass the element directly.
-
-        const chart = new LineChart(chartContainer, {
-            labels: labels,
-            series: [data.map(d => d.y)]
-        }, {
-            low: 0,
-            showArea: true,
-            showPoint: true,
-            fullWidth: true,
-            axisY: {
-                onlyInteger: true,
-                offset: 20
-            },
-            chartPadding: {
-                right: 40
-            }
-        });
-
-        // Animation
-        chart.on('draw', function (data: any) {
-            if (data.type === 'line' || data.type === 'area') {
-                data.element.animate({
-                    d: {
-                        begin: 2000 * data.index,
-                        dur: 2000,
-                        from: data.path.clone().scale(1, 0).translate(0, data.chartRect.height()).stringify(),
-                        to: data.path.clone().stringify(),
-                        easing: Svg.Easing.easeOutQuint
-                    }
-                });
-            }
-        });
-
-        chartInstance = chart;
-    });
-
-    onCleanup(() => {
-        if (chartInstance) {
-            chartInstance.detach();
-        }
-    });
-
-    return (
-        <div class="w-full h-96 bg-gray-800 p-2 sm:p-4 rounded-lg shadow-lg">
-            <h2 class="text-xl font-bold text-white mb-4">Daily Progress</h2>
-            <Show when={graphData().data.length > 0} fallback={
-                <div class="h-80 w-full flex flex-col items-center justify-center text-gray-400">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
-                    </svg>
-                    <p class="text-lg font-medium">No data yet</p>
-                    <p class="text-sm">Complete a session to see your progress graph!</p>
-                </div>
-            }>
-                <div class="relative h-80 w-full">
-                    <div ref={chartContainer} class="ct-chart ct-perfect-fourth" />
-                </div>
-            </Show>
-        </div>
-    );
+      <details class="graph-table">
+        <summary>Show as table</summary>
+        <table>
+          <thead><tr><th>Day</th><th>Sessions</th><th>Average level</th></tr></thead>
+          <tbody>
+            <For each={[...props.days].reverse()}>
+              {(day) => (
+                <tr>
+                  <th scope="row">{dateFromKey(day.date).toLocaleDateString()}</th>
+                  <td>{day.sessions}</td>
+                  <td>{formatLevel(day.averageNBack)}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </details>
+    </>
+  );
 };
 
 export default ProgressGraph;
-

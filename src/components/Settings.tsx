@@ -1,374 +1,142 @@
-import { createSignal, For, Show, onMount } from 'solid-js';
+import { Show } from 'solid-js';
 import { gameStore, gameActions } from '../stores/gameStore';
-import { type GameConfig } from '../types';
-import ProfileManager from './ProfileManager';
+import { CONFIG_LIMITS } from '../utils/config';
+import type { GameConfig, SoundSet, Theme } from '../types';
+import { NumberField, Segmented, SwitchField } from './Controls';
+import Dialog from './Dialog';
 import './Settings.css';
 
-interface SettingsProps {
-  isOpen: boolean;
-  onClose: () => void;
-  initialTab?: 'game' | 'profiles';
-  forceCreateProfile?: boolean;
-}
-
-const Settings = (props: SettingsProps) => {
-  const [activeTab, setActiveTab] = createSignal<'game' | 'profiles'>('game');
-  const profile = () => gameActions.getActiveProfile();
-
-  // Update active tab when prop changes or modal opens
-  onMount(() => {
-    if (props.initialTab) {
-      setActiveTab(props.initialTab);
-    }
-  });
-
-  // Also watch for prop changes if the modal stays mounted but props update
-  // (though usually it's conditionally rendered)
-
-  const handleConfigChange = (key: string, value: any) => {
-    if (profile()) {
-      gameActions.updateProfileConfig(profile()!.id, { [key]: value });
-    }
-  };
+const Settings = (props: { onClose: () => void }) => {
+  const config = () => gameActions.getActiveProfile()!.config;
+  const update = (changes: Partial<GameConfig>) =>
+    gameActions.updateProfileConfig(gameStore.activeProfileId!, changes);
+  const limits = CONFIG_LIMITS;
 
   return (
-    <Show when={props.isOpen}>
-      <div class="settings-overlay" onClick={() => !props.forceCreateProfile && props.onClose()}>
-        <div class="settings-modal" onClick={(e) => e.stopPropagation()}>
-          <div class="settings-header">
-            <div class="settings-tabs">
-              <button
-                class={`tab-button ${activeTab() === 'game' ? 'active' : ''}`}
-                onClick={() => setActiveTab('game')}
-                disabled={props.forceCreateProfile}
-              >
-                Game Settings
-              </button>
-              <button
-                class={`tab-button ${activeTab() === 'profiles' ? 'active' : ''}`}
-                onClick={() => setActiveTab('profiles')}
-              >
-                Profiles
-              </button>
-            </div>
-            <Show when={!props.forceCreateProfile}>
-              <button class="close-button" onClick={props.onClose}>×</button>
-            </Show>
-          </div>
+    <Dialog title="Settings" onClose={props.onClose}>
+      <Show when={gameStore.isPlaying}>
+        <p class="hint">Session, scoring and timing changes apply from your next session.</p>
+      </Show>
 
-          <div class="settings-content">
-            <Show when={activeTab() === 'game'}>
-              {/* Session Parameters */}
-              <div class="settings-section">
-                <h3>Session Parameters</h3>
-
-                <label>
-                  <span>Trials per Session:</span>
-                  <input
-                    type="number"
-                    min="10"
-                    max="50"
-                    value={profile()?.config.trialsPerSession || 20}
-                    onChange={(e) => handleConfigChange('trialsPerSession', parseInt(e.currentTarget.value))}
-                  />
-                </label>
-
-                <label>
-                  <span>Time per Trial (seconds):</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="10"
-                    step="0.5"
-                    value={(profile()?.config.timePerTrial || 3000) / 1000}
-                    onChange={(e) => handleConfigChange('timePerTrial', parseFloat(e.currentTarget.value) * 1000)}
-                  />
-                </label>
-
-                <label>
-                  <span>Stimulus Duration (ms):</span>
-                  <input
-                    type="number"
-                    min="100"
-                    max="2000"
-                    step="50"
-                    value={profile()?.config.stimulusDuration || 1000}
-                    onChange={(e) => handleConfigChange('stimulusDuration', parseInt(e.currentTarget.value))}
-                  />
-                </label>
-              </div>
-
-              {/* Thresholds */}
-              <div class="settings-section">
-                <h3>Level Adjustment Thresholds</h3>
-
-                <label>
-                  <span>Increase Threshold (%):</span>
-                  <input
-                    type="number"
-                    min="50"
-                    max="100"
-                    value={profile()?.config.increaseThreshold || 80}
-                    onChange={(e) => handleConfigChange('increaseThreshold', parseInt(e.currentTarget.value))}
-                  />
-                </label>
-
-                <label>
-                  <span>Maintain Threshold (%):</span>
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    value={profile()?.config.maintainThreshold || 50}
-                    onChange={(e) => handleConfigChange('maintainThreshold', parseInt(e.currentTarget.value))}
-                  />
-                </label>
-
-                <label>
-                  <span>Strikes before Decrease:</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max="5"
-                    value={profile()?.config.decreaseStrikes || 3}
-                    onChange={(e) => handleConfigChange('decreaseStrikes', parseInt(e.currentTarget.value))}
-                  />
-                </label>
-              </div>
-
-              {/* Audio Options */}
-              <div class="settings-section">
-                <h3>Audio</h3>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.useMusic ?? true}
-                    onChange={(e) => handleConfigChange('useMusic', e.currentTarget.checked)}
-                  />
-                  <span>Enable Music</span>
-                </label>
-
-                <label>
-                  <span>Music Volume:</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.1"
-                    value={profile()?.config.musicVolume ?? 0.5}
-                    onChange={(e) => handleConfigChange('musicVolume', parseFloat(e.currentTarget.value))}
-                  />
-                  <span class="range-value">{((profile()?.config.musicVolume ?? 0.5) * 100).toFixed(0)}%</span>
-                </label>
-
-                <div class="sound-sets-container">
-                  <h4>Sound Sets</h4>
-                  <div class="checkbox-group">
-                    <For each={['letters', 'numbers', 'nato', 'piano', 'morse']}>
-                      {(soundSet) => (
-                        <label class="checkbox-label">
-                          <input
-                            type="checkbox"
-                            checked={profile()?.config.soundSets.includes(soundSet as any)}
-                            onChange={(e) => {
-                              const currentSets = profile()?.config.soundSets || [];
-                              let newSets;
-                              if (e.currentTarget.checked) {
-                                newSets = [...currentSets, soundSet];
-                              } else {
-                                newSets = currentSets.filter(s => s !== soundSet);
-                              }
-                              // Ensure at least one sound set is selected
-                              if (newSets.length === 0) newSets = ['letters'];
-                              handleConfigChange('soundSets', newSets);
-                            }}
-                          />
-                          <span style={{ "text-transform": "capitalize" }}>{soundSet}</span>
-                        </label>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </div>
-
-              {/* Display Options */}
-              <div class="settings-section">
-                <h3>Display</h3>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.blackBackground || false}
-                    onChange={(e) => handleConfigChange('blackBackground', e.currentTarget.checked)}
-                  />
-                  <span>Black Background</span>
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.windowFullscreen || false}
-                    onChange={(e) => handleConfigChange('windowFullscreen', e.currentTarget.checked)}
-                  />
-                  <span>Fullscreen Mode (requires restart)</span>
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.showManualMode || false}
-                    onChange={(e) => handleConfigChange('showManualMode', e.currentTarget.checked)}
-                  />
-                  <span>Show Manual Mode Button</span>
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.disableVisualInputConfirmation || false}
-                    onChange={(e) => handleConfigChange('disableVisualInputConfirmation', e.currentTarget.checked)}
-                  />
-                  <span>Disable Visual Input Confirmation</span>
-                </label>
-              </div>
-
-              {/* Accessibility Options */}
-              <div class="settings-section">
-                <h3>Accessibility</h3>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.auditoryImpairment || false}
-                    onChange={(e) => handleConfigChange('auditoryImpairment', e.currentTarget.checked)}
-                  />
-                  <span>Auditory Impairment (Show visual text for sounds)</span>
-                </label>
-              </div>
-
-              {/* Arithmetic Settings */}
-              <div class="settings-section">
-                <h3>Arithmetic Settings</h3>
-
-                <label>
-                  <span>Max Number:</span>
-                  <input
-                    type="number"
-                    min="5"
-                    max="100"
-                    value={profile()?.config.arithmeticMaxNumber || 12}
-                    onChange={(e) => handleConfigChange('arithmeticMaxNumber', parseInt(e.currentTarget.value))}
-                  />
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.arithmeticUseNegatives || false}
-                    onChange={(e) => handleConfigChange('arithmeticUseNegatives', e.currentTarget.checked)}
-                  />
-                  <span>Use Negative Numbers</span>
-                </label>
-
-                <div class="operations-container">
-                  <h4>Operations</h4>
-                  <div class="checkbox-group">
-                    <For each={['addition', 'subtraction', 'multiplication', 'division']}>
-                      {(op) => (
-                        <label class="checkbox-label">
-                          <input
-                            type="checkbox"
-                            checked={profile()?.config.arithmeticOperations[op as keyof GameConfig['arithmeticOperations']]}
-                            onChange={(e) => {
-                              const currentOps = profile()?.config.arithmeticOperations;
-                              if (currentOps) {
-                                handleConfigChange('arithmeticOperations', {
-                                  ...currentOps,
-                                  [op]: e.currentTarget.checked
-                                });
-                              }
-                            }}
-                          />
-                          <span style={{ "text-transform": "capitalize" }}>{op}</span>
-                        </label>
-                      )}
-                    </For>
-                  </div>
-                </div>
-              </div>
-
-              {/* Advanced Options */}
-              <div class="settings-section">
-                <h3>Advanced</h3>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.jaeggiMode || false}
-                    onChange={(e) => handleConfigChange('jaeggiMode', e.currentTarget.checked)}
-                  />
-                  <span>Jaeggi Mode (research protocol)</span>
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.variableNBack || false}
-                    onChange={(e) => handleConfigChange('variableNBack', e.currentTarget.checked)}
-                  />
-                  <span>Variable N-Back</span>
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.crabBack || false}
-                    onChange={(e) => handleConfigChange('crabBack', e.currentTarget.checked)}
-                  />
-                  <span>Crab Back (N-Back with interference)</span>
-                </label>
-
-                <label class="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={profile()?.config.multiStimMode || false}
-                    onChange={(e) => handleConfigChange('multiStimMode', e.currentTarget.checked)}
-                  />
-                  <span>Multi-Stim Mode</span>
-                </label>
-
-                <label>
-                  <span>Interference Level:</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.1"
-                    value={profile()?.config.interferenceLevel || 0}
-                    onChange={(e) => handleConfigChange('interferenceLevel', parseFloat(e.currentTarget.value))}
-                  />
-                  <span class="range-value">{((profile()?.config.interferenceLevel || 0) * 100).toFixed(0)}%</span>
-                </label>
-              </div>
-            </Show>
-
-            <Show when={activeTab() === 'profiles'}>
-              <ProfileManager
-                onClose={props.onClose}
-                forceCreate={props.forceCreateProfile}
-              />
-            </Show>
-          </div>
-
-          <div class="settings-footer">
-            <Show when={!props.forceCreateProfile}>
-              <button onClick={props.onClose}>Done</button>
-            </Show>
-          </div>
-        </div>
+      <div class="settings-group">
+        <Segmented<Theme>
+          label="Appearance"
+          options={[
+            { value: 'system', label: 'System' },
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+          value={config().theme}
+          onChange={(theme) => update({ theme })}
+        />
+        <Segmented<SoundSet>
+          label="Spoken sounds"
+          options={[
+            { value: 'letters', label: 'Letters' },
+            { value: 'numbers', label: 'Numbers' },
+            { value: 'nato', label: 'NATO words' },
+          ]}
+          value={config().soundSets[0]}
+          onChange={(soundSet) => update({ soundSets: [soundSet] })}
+        />
+        <Segmented
+          label="Scoring"
+          options={[{ value: 'jaeggi', label: 'Jaeggi' }, { value: 'standard', label: 'Standard' }]}
+          value={config().jaeggiMode ? 'jaeggi' : 'standard'}
+          onChange={(scoring) => update({ jaeggiMode: scoring === 'jaeggi' })}
+        />
+        <p class="hint">
+          {config().jaeggiMode
+            ? '4 matches of each type per session. Your weakest type decides the score, and leaving non-matches alone counts too.'
+            : 'A varying number of matches. The score is the share you found, reduced by false alarms.'}
+        </p>
       </div>
-    </Show>
+
+      <div class="settings-group">
+        <NumberField
+          label="Trials per session"
+          value={config().trialsPerSession}
+          {...limits.trialsPerSession}
+          onChange={(trialsPerSession) => update({ trialsPerSession })}
+        />
+        <SwitchField
+          label="Show sounds as text"
+          hint="Displays each letter or word in the middle of the board"
+          checked={config().auditoryImpairment}
+          onChange={(auditoryImpairment) => update({ auditoryImpairment })}
+        />
+        <SwitchField
+          label="Highlight my answers"
+          checked={!config().disableVisualInputConfirmation}
+          onChange={(highlight) => update({ disableVisualInputConfirmation: !highlight })}
+        />
+        <SwitchField
+          label="Music on the results screen"
+          checked={config().useMusic}
+          onChange={(useMusic) => update({ useMusic })}
+        />
+        <Show when={config().useMusic}>
+          <label class="field">
+            <span class="field-text">Music volume</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.1"
+              value={config().musicVolume}
+              onChange={(e) => update({ musicVolume: e.currentTarget.valueAsNumber })}
+            />
+          </label>
+        </Show>
+      </div>
+
+      <details class="settings-group">
+        <summary>Advanced</summary>
+        <NumberField
+          label="Time per trial"
+          unit="sec"
+          step={0.5}
+          value={config().timePerTrial / 1000}
+          min={limits.timePerTrial.min / 1000}
+          max={limits.timePerTrial.max / 1000}
+          onChange={(seconds) => update({ timePerTrial: seconds * 1000 })}
+        />
+        <NumberField
+          label="Time a square stays lit"
+          unit="ms"
+          step={50}
+          value={config().stimulusDuration}
+          {...limits.stimulusDuration}
+          onChange={(stimulusDuration) => update({ stimulusDuration })}
+        />
+        <NumberField
+          label="Score to level up"
+          unit="%"
+          value={config().increaseThreshold}
+          {...limits.increaseThreshold}
+          onChange={(increaseThreshold) => update({ increaseThreshold })}
+        />
+        <NumberField
+          label="Weak session below"
+          unit="%"
+          value={config().maintainThreshold}
+          {...limits.maintainThreshold}
+          onChange={(maintainThreshold) => update({ maintainThreshold })}
+        />
+        <NumberField
+          label="Weak sessions before level down"
+          value={config().decreaseStrikes}
+          {...limits.decreaseStrikes}
+          onChange={(decreaseStrikes) => update({ decreaseStrikes })}
+        />
+        <SwitchField
+          label="Variable N-back"
+          hint="Changes how far back to compare on every trial, and shows it on the board"
+          checked={config().variableNBack}
+          onChange={(variableNBack) => update({ variableNBack })}
+        />
+      </details>
+    </Dialog>
   );
 };
 

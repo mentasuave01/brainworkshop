@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'bun:test';
-import { calculateSessionScore } from './gameEngine';
-import type { Session, Trial } from '../types';
+import { calculateSessionScore, countResponses, determineNextLevel, generateTrials } from './gameEngine';
+import { DEFAULT_CONFIG, GAME_MODE_CONFIGS, MAX_LEVEL, PLAYABLE_MODES } from '../types';
+import type { GameConfig, GameMode, Session, Trial } from '../types';
 
 describe('Game Scoring', () => {
     const createMockSession = (
@@ -30,7 +31,6 @@ describe('Game Scoring', () => {
                     division: true,
                 },
                 arithmeticMaxNumber: 10,
-                interferenceLevel: 0,
                 increaseThreshold: 80,
                 maintainThreshold: 50,
                 decreaseStrikes: 3,
@@ -97,7 +97,7 @@ describe('Game Scoring', () => {
         expect(scores.positionScore).toBeCloseTo(33.33, 1);
     });
 
-    it('calculates Jaeggi mode score correctly ((TP + TN) / Total)', () => {
+    it('calculates Jaeggi mode score correctly (average of hit rate and rejection rate)', () => {
         const trials: Partial<Trial>[] = [
             // Trial 0: n-back level (2) - ignore
             { index: 0, position: 1, sound: 'A', nBackLevel: 2, positionShouldMatch: false, positionMatch: null },
@@ -150,10 +150,106 @@ describe('Game Scoring', () => {
         // FP = 1 (Trial 3)
         // FN = 1 (Trial 4)
         // TN = 1 (Trial 5)
-        // Total = 4
-        // Correct = TP + TN = 2
-        // Score = 2 / 4 = 50%
+        // Hit rate = 1 / 2, rejection rate = 1 / 2
+        // Score = (50% + 50%) / 2 = 50%
 
         expect(scores.positionScore).toBe(50);
+    });
+});
+
+const play = (
+    gameMode: GameMode,
+    nBackLevel: number,
+    config: Partial<GameConfig> = {},
+    answer: (trial: Trial) => void = () => {}
+): Session => {
+    const fullConfig = { ...DEFAULT_CONFIG, ...config };
+    const trials = generateTrials(gameMode, nBackLevel, fullConfig);
+    trials.slice(nBackLevel).forEach(answer);
+    return { id: 's', profileId: 'p', gameMode, nBackLevel, trials, startTime: 0, totalScore: 0, config: fullConfig };
+};
+
+const answerPerfectly = (trial: Trial) => {
+    trial.positionMatch = trial.positionShouldMatch || null;
+    trial.soundMatch = trial.soundShouldMatch || null;
+    trial.colorMatch = trial.colorShouldMatch || null;
+    trial.shapeMatch = trial.shapeShouldMatch || null;
+};
+
+const pressEverything = (trial: Trial) => {
+    trial.positionMatch = trial.soundMatch = trial.colorMatch = trial.shapeMatch = true;
+};
+
+describe('Match generation', () => {
+    for (const mode of PLAYABLE_MODES) {
+        const { modalities } = GAME_MODE_CONFIGS[mode];
+
+        it(`gives every modality 4 matches in Jaeggi mode at every level (${mode})`, () => {
+            for (let level = 1; level <= MAX_LEVEL; level++) {
+                for (const trialsPerSession of [10, 20, 50]) {
+                    const counts = countResponses(play(mode, level, { trialsPerSession }));
+                    expect(Object.keys(counts).sort()).toEqual([...modalities].sort());
+                    for (const modality of modalities) expect(counts[modality]!.misses).toBe(4);
+                }
+            }
+        });
+
+        it(`gives every modality at least one match in Standard mode (${mode})`, () => {
+            for (let i = 0; i < 200; i++) {
+                const counts = countResponses(play(mode, 2, { jaeggiMode: false, trialsPerSession: 10 }));
+                for (const modality of modalities) expect(counts[modality]!.misses).toBeGreaterThan(0);
+            }
+        });
+
+        it(`flags exactly the trials that repeat the one n steps back (${mode})`, () => {
+            for (const jaeggiMode of [true, false]) {
+                const { trials } = play(mode, 3, { jaeggiMode });
+                trials.slice(3).forEach((trial, i) => {
+                    expect(trial.positionShouldMatch).toBe(trial.position === trials[i].position);
+                    expect(trial.soundShouldMatch).toBe(trial.sound === trials[i].sound);
+                    if (trial.color) expect(trial.colorShouldMatch).toBe(trial.color === trials[i].color);
+                    if (trial.shape) expect(trial.shapeShouldMatch).toBe(trial.shape === trials[i].shape);
+                });
+            }
+        });
+    }
+
+    it('shares 2 position and sound matches in Jaeggi mode', () => {
+        const { trials } = play('dual-nback', 2);
+        expect(trials.filter((t) => t.positionShouldMatch && t.soundShouldMatch)).toHaveLength(2);
+    });
+});
+
+describe('Passing a session', () => {
+    for (const mode of PLAYABLE_MODES) {
+        for (const jaeggiMode of [true, false]) {
+            const label = `${mode}, ${jaeggiMode ? 'Jaeggi' : 'Standard'}`;
+
+            it(`scores 100% for perfect answers (${label})`, () => {
+                expect(calculateSessionScore(play(mode, 2, { jaeggiMode }, answerPerfectly)).totalScore).toBe(100);
+            });
+
+            it(`never passes by doing nothing or pressing everything (${label})`, () => {
+                for (const trialsPerSession of [10, 20, 30, 50]) {
+                    const config = { jaeggiMode, trialsPerSession };
+                    expect(calculateSessionScore(play(mode, 2, config)).totalScore).toBe(0);
+                    expect(calculateSessionScore(play(mode, 2, config, pressEverything)).totalScore)
+                        .toBeLessThan(DEFAULT_CONFIG.increaseThreshold);
+                }
+            });
+        }
+    }
+});
+
+describe('Level changes', () => {
+    it('stops at the maximum level', () => {
+        expect(determineNextLevel(MAX_LEVEL - 1, 100, 0, DEFAULT_CONFIG).nextLevel).toBe(MAX_LEVEL);
+        expect(determineNextLevel(MAX_LEVEL, 100, 0, DEFAULT_CONFIG).nextLevel).toBe(MAX_LEVEL);
+    });
+
+    it('goes down only after three weak sessions, and never below 1', () => {
+        expect(determineNextLevel(3, 40, 1, DEFAULT_CONFIG)).toEqual({ nextLevel: 3, newStrikeCount: 2 });
+        expect(determineNextLevel(3, 40, 2, DEFAULT_CONFIG)).toEqual({ nextLevel: 2, newStrikeCount: 0 });
+        expect(determineNextLevel(1, 40, 2, DEFAULT_CONFIG).nextLevel).toBe(1);
     });
 });

@@ -6,20 +6,20 @@ A modern web-based port of Brain Workshop, an N-Back training application for co
 
 ### Game Modes
 
-- **Dual N-Back**: Match position and sound stimuli (default mode)
-- **Triple N-Back**: Match position, color, and sound stimuli
-- **Position N-Back**: Visual position matching only
-- **Audio N-Back**: Audio sound matching only
-- **Combination N-Back Modes**: Cross-modal matching with visual and auditory cues
-- **Arithmetic N-Back**: Mathematical operations on n-back numbers
+- **Dual N-Back**: Match position and sound (default mode)
+- **Triple N-Back**: Match position, color, and sound
+- **Quad N-Back**: Match position, sound, color, and shape
+
+Position, audio, combination and arithmetic modes are partly built and hidden until they are finished
+(see `PLAYABLE_MODES` in `src/types/index.ts`).
 
 ### Core Features
 
-- **Adaptive Level Adjustment**: Automatically increases or decreases difficulty based on performance
-- **Multiple Profiles**: Support for multiple user profiles with separate statistics
-- **Statistics Tracking**: Comprehensive dashboard with progress graphs, session history, performance trends, and data export (CSV/TSV)
-- **Manual Mode**: Customize session parameters for experimentation
-- **Jaeggi Mode**: Emulates the protocol from the original research study
+- **Automatic or fixed level**: Let your results move the level, or stay at one
+- **Multiple Profiles**: Each with its own level, settings and history
+- **Statistics**: Daily progress, average score by type, session history, and export of every session (TSV)
+- **Jaeggi and Standard scoring**
+- **Light and dark themes**, on desktop and mobile
 - **Local Storage**: All data saved in browser localStorage (no server required)
 
 ## Getting Started
@@ -58,24 +58,32 @@ bun run preview
 
 ### Controls
 
-- **A**: Position matches n-back position
-- **L**: Sound matches n-back sound
-- **F**: Color matches n-back color (Triple N-Back only)
-- **ESC**: Pause/Quit current session
+- **A**: Position match
+- **L**: Sound match
+- **F**: Color match (Triple and Quad)
+- **J**: Shape match (Quad)
+- **ESC**: Pause or resume
+- **Enter**: Start, or play again
+
+On touch screens, tap the answer buttons.
 
 ### Gameplay
 
-1. Select a game mode from the title screen
-2. Press "Start Session" to begin
+1. Choose a mode and a level
+2. Press "Start"
 3. Watch and listen to each stimulus
-4. Press the corresponding key when you recognize a match from N trials ago
-5. Complete the session to see your score and progress
+4. Answer when something is the same as N trials ago. The first N trials have nothing to match yet
+5. See your score, and what it means for your level
 
 ### Level Adjustment
 
-- **Score ≥ 80%**: N-back level increases
-- **Score 50-79%**: N-back level maintained
-- **Three scores < 50%**: N-back level decreases
+With an automatic level (1 to 9):
+
+- **Score ≥ 80%**: The level goes up
+- **Score 50-79%**: The level stays
+- **Three scores < 50%**: The level goes down
+
+These numbers can be changed under Settings > Advanced.
 
 ## Project Structure
 
@@ -87,6 +95,7 @@ brainworkshop/
 │   │   ├── GameBoard.tsx
 │   │   ├── ResultScreen.tsx
 │   │   ├── Settings.tsx
+│   │   ├── StatisticsScreen.tsx
 │   │   └── ProfileManager.tsx
 │   ├── stores/            # Solid.js stores for state management
 │   │   └── gameStore.ts
@@ -94,6 +103,9 @@ brainworkshop/
 │   │   └── index.ts
 │   ├── utils/             # Utility functions
 │   │   ├── gameEngine.ts  # Core game logic and n-back algorithm
+│   │   ├── config.ts      # Setting limits and repair of stored settings
+│   │   ├── history.ts     # Statistics and export
+│   │   ├── trialTimer.ts  # Timing of a single trial
 │   │   └── audioSystem.ts # Audio/speech synthesis
 │   ├── App.tsx            # Main application component
 │   └── index.tsx          # Application entry point
@@ -120,15 +132,17 @@ brainworkshop/
 #### N-Back Trial Generation
 
 The game generates random sequences with controlled match patterns:
-- Standard mode: ~25% match probability per modality
-- Jaeggi mode: Fixed 4 visual, 4 audio, 2 simultaneous matches
-- Interference mode: Adds trick trials at n±1 positions
+- Standard: ~25% match probability per modality, with at least one match each
+- Jaeggi: Exactly 4 matches per modality; position and sound share 2 of them
+- Sessions always have at least 10 trials that can match, so short sessions grow at high levels
 
 #### Scoring System
 
-- **Standard**: Average of all modality scores
-- **Jaeggi**: Minimum of position and sound scores
-- Non-matches with no input are ignored (standard) or counted as correct (Jaeggi)
+- **Standard**: Hits / (hits + misses + false alarms), over all modalities together
+- **Jaeggi**: For each modality, the average of the share of matches found and the share of
+  non-matches left alone. The lowest modality is the session score, and finding no match scores 0
+
+Doing nothing, or answering on every trial, never passes in either mode.
 
 #### Adaptive Level Adjustment
 
@@ -154,20 +168,16 @@ export const DEFAULT_CONFIG: GameConfig = {
 
 ## Future Enhancements
 
-### Statistics & Visualization
-- [ ] Improve UI/UX of statistics dashboard
-
-### Pending Features
-
-- [ ] Manual mode controls (adjust n-back, trials, speed)
-- [ ] Variable N-Back mode
-- [ ] Crab Back mode
-- [ ] Multi-stimulus mode
-- [ ] Responsive design for mobile devices
-- [ ] Custom sound sets
-- [ ] Background music between sessions
+- [ ] Finish the hidden game modes
+- [ ] Crab Back, multi-stimulus and interference trials
+- [ ] More sound sets (piano, Morse)
 
 ## Development
+
+```bash
+bun test          # run the tests
+bunx tsc --noEmit # check the types
+```
 
 ### Adding a New Game Mode
 
@@ -210,5 +220,4 @@ Contributions are welcome! Please feel free to submit issues or pull requests.
 
 - All data is stored in browser localStorage
 - No server or backend required
-- Works offline after initial load
 - Compatible with modern browsers supporting Web Speech API
