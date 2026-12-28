@@ -9,6 +9,7 @@ const synthesis: SpeechSynthesis | undefined = window.speechSynthesis;
 let enabled = true;
 let audioContext: AudioContext | null = null;
 let voices: SpeechSynthesisVoice[] = [];
+let speechUnlocked = false;
 let recording: HTMLAudioElement | null = null;
 
 const loadVoices = () => {
@@ -35,6 +36,14 @@ const initAudioContext = () => {
  */
 const resume = async (): Promise<void> => {
   if (!enabled) return;
+
+  // iPhones only allow timed speech after something was spoken during a tap
+  if (synthesis && !speechUnlocked) {
+    const silence = new SpeechSynthesisUtterance(' ');
+    silence.volume = 0;
+    synthesis.speak(silence);
+    speechUnlocked = true;
+  }
 
   if (!audioContext) {
     initAudioContext();

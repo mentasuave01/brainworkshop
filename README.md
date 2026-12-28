@@ -20,6 +20,7 @@ Position, audio, combination and arithmetic modes are partly built and hidden un
 - **Statistics**: Daily progress, average score by type, session history, and export of every session (TSV)
 - **Jaeggi and Standard scoring**
 - **Light and dark themes**, on desktop and mobile
+- **Installable**: Works as an app on Android, iPhone and desktop, also offline
 - **Local Storage**: All data saved in browser localStorage (no server required)
 
 ## Getting Started
@@ -84,6 +85,15 @@ With an automatic level (1 to 9):
 - **Three scores < 50%**: The level goes down
 
 These numbers can be changed under Settings > Advanced.
+
+## Install as an App
+
+- **Android and desktop** (Chrome, Edge): Press "Install app" on the home screen
+- **iPhone and iPad**: Open the site, tap Share, then "Add to Home Screen"
+
+The app opens offline after the first visit. Installing needs HTTPS, or `localhost` during development.
+Offline support is only part of the production build (`bun run build`, then `bun run preview`).
+When you replace an icon, sound or music file, change the `CACHE` name in `public/sw.js`.
 
 ## Project Structure
 

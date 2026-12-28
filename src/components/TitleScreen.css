@@ -98,3 +98,7 @@
 @media (max-width: 420px) {
   .topbar .profile-name { display: none; }
 }
+
+.install-button { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.install-steps { display: grid; gap: 12px; margin: 0 0 16px; padding-left: 1.4em; }
+.install-steps .icon { vertical-align: -4px; }

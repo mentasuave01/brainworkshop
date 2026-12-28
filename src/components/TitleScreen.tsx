@@ -3,6 +3,7 @@ import { gameActions } from '../stores/gameStore';
 import { GAME_MODE_CONFIGS, MAX_LEVEL, PLAYABLE_MODES } from '../types';
 import { MODALITY_INFO, shortModeName } from '../utils/modalities';
 import { sessionLength } from '../utils/gameEngine';
+import { installMethod, promptInstall } from '../utils/install';
 import { usesEnter } from '../utils/keyboard';
 import { Icon } from './Icons';
 import { Segmented } from './Controls';
@@ -13,7 +14,7 @@ import Settings from './Settings';
 import './TitleScreen.css';
 
 const TitleScreen = (props: { onShowStatistics: () => void }) => {
-  const [openDialog, setOpenDialog] = createSignal<'settings' | 'profiles' | null>(null);
+  const [openDialog, setOpenDialog] = createSignal<'settings' | 'profiles' | 'install' | null>(null);
 
   // App always loads or creates a profile before showing this screen
   const profile = () => gameActions.getActiveProfile()!;
@@ -139,6 +140,17 @@ const TitleScreen = (props: { onShowStatistics: () => void }) => {
           </ul>
           <p>On a phone or tablet, tap the answer buttons instead.</p>
         </details>
+
+        <Show when={installMethod()}>
+          {(method) => (
+            <button
+              class="secondary-button install-button"
+              onClick={() => (method() === 'prompt' ? promptInstall() : setOpenDialog('install'))}
+            >
+              <Icon name="download" />Install app
+            </button>
+          )}
+        </Show>
       </main>
 
       <footer class="footer">
@@ -151,6 +163,18 @@ const TitleScreen = (props: { onShowStatistics: () => void }) => {
       <Show when={openDialog() === 'profiles'}>
         <Dialog title="Profiles" narrow onClose={() => setOpenDialog(null)}>
           <ProfileManager />
+        </Dialog>
+      </Show>
+      <Show when={openDialog() === 'install'}>
+        <Dialog title="Install the app" narrow onClose={() => setOpenDialog(null)}>
+          <ol class="install-steps">
+            <li>Tap <strong>Share</strong> <Icon name="share" size={20} /> in your browser. It may be inside the ••• menu.</li>
+            <li>Choose <strong>Add to Home Screen</strong>. You may need to scroll or tap <strong>View More</strong>.</li>
+            <li>Tap <strong>Add</strong>.</li>
+          </ol>
+          <p class="hint">
+            The installed app keeps its own profiles. Progress made in the browser stays in the browser.
+          </p>
         </Dialog>
       </Show>
     </div>

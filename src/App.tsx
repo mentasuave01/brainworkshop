@@ -14,6 +14,12 @@ const App = () => {
     const theme = gameActions.getActiveProfile()?.config.theme ?? 'system';
     if (theme === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = theme;
+
+    // The status bar of a phone follows the chosen theme too
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+      const scheme = theme === 'system' ? (meta.media.includes('dark') ? 'dark' : 'light') : theme;
+      meta.content = scheme === 'dark' ? '#17141a' : '#f5f3f6';
+    }
   });
 
   return (

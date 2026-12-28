@@ -46,12 +46,13 @@ const PATHS: Record<string, () => JSX.Element> = {
   back: () => <path d="M19 12H5M11 6l-6 6 6 6" />,
   trash: () => <path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5" />,
   download: () => <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />,
+  share: () => <path d="M12 15V3.5M8 7l4-3.5L16 7M8 10.5H5.5V20.5h13V10.5H16" />,
   check: () => <path d="m5 12.5 4.5 4.5L19 7.5" />,
 };
 
 export type IconName =
   | ModalityType
-  | 'settings' | 'statistics' | 'profile' | 'pause' | 'close' | 'back' | 'trash' | 'download' | 'check';
+  | 'settings' | 'statistics' | 'profile' | 'pause' | 'close' | 'back' | 'trash' | 'download' | 'share' | 'check';
 
 export const Icon = (props: { name: IconName; size?: number }) => (
   <svg
