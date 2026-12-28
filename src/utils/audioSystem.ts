@@ -184,7 +184,8 @@ const speak = (text: string): void => {
     return;
   }
 
-  const utterance = new SpeechSynthesisUtterance(text);
+  // Many voices, Apple's above all, read a single uppercase letter as "capital A"
+  const utterance = new SpeechSynthesisUtterance(text.length === 1 ? text.toLowerCase() : text);
   utterance.lang = 'en-US';
   utterance.voice =
     voices.find(v => v.lang === 'en-US') ??
