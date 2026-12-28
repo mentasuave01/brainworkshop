@@ -4,36 +4,21 @@
  * Follows MDN patterns: https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis
  */
 
-const synthesis = window.speechSynthesis;
+// Not every browser can speak; the recorded sounds are used in that case
+const synthesis: SpeechSynthesis | undefined = window.speechSynthesis;
 let enabled = true;
 let audioContext: AudioContext | null = null;
 let voices: SpeechSynthesisVoice[] = [];
+let speechUnlocked = false;
+let recording: HTMLAudioElement | null = null;
 
 const loadVoices = () => {
-  voices = synthesis.getVoices();
-  console.log(`[Audio] Loaded ${voices.length} voices`);
+  voices = synthesis?.getVoices() ?? [];
 };
-
-export const FALLBACK_SOUNDS = [
-  // Numbers 0-13
-  ...Array.from({ length: 14 }, (_, i) => `/sounds/numbers/${i}.wav`),
-  // Operations
-  '/sounds/operations/add.wav',
-  '/sounds/operations/subtract.wav',
-  '/sounds/operations/multiply.wav',
-  '/sounds/operations/divide.wav',
-  // Letters (only specific ones have files, others use nato)
-  ...['c', 'h', 'k', 'l', 'q', 'r', 's', 't'].map(l => `/sounds/letters/${l}.wav`),
-  // NATO alphabet (a-z)
-  ...['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot', 'golf', 'hotel',
-    'india', 'juliett', 'kilo', 'lima', 'mike', 'november', 'oscar', 'papa',
-    'quebec', 'romeo', 'sierra', 'tango', 'uniform', 'victor', 'whiskey',
-    'x-ray', 'yankee', 'zulu'].map(w => `/sounds/nato/${w.charAt(0)}.wav`)
-];
 
 // Initialize voices
 loadVoices();
-if (synthesis.onvoiceschanged !== undefined) {
+if (synthesis && synthesis.onvoiceschanged !== undefined) {
   synthesis.onvoiceschanged = loadVoices;
 }
 
@@ -51,6 +36,14 @@ const initAudioContext = () => {
  */
 const resume = async (): Promise<void> => {
   if (!enabled) return;
+
+  // iPhones only allow timed speech after something was spoken during a tap
+  if (synthesis && !speechUnlocked) {
+    const silence = new SpeechSynthesisUtterance(' ');
+    silence.volume = 0;
+    synthesis.speak(silence);
+    speechUnlocked = true;
+  }
 
   if (!audioContext) {
     initAudioContext();
@@ -151,56 +144,59 @@ const getFallbackSoundPath = (text: string): string | null => {
 };
 
 /**
+ * Plays the recorded version of a sound, or a beep if there is none
+ */
+const playRecording = (text: string): void => {
+  const soundPath = getFallbackSoundPath(text);
+  if (!soundPath) {
+    playBeep(440, 200);
+    return;
+  }
+  recording = new Audio(soundPath);
+  recording.play().catch(e => console.warn('Fallback audio playback failed:', e));
+};
+
+/**
+ * Downloads the recordings a session needs, if this browser cannot speak
+ */
+const preload = (texts: string[]): void => {
+  if (voices.length > 0) return;
+  for (const text of new Set(texts)) {
+    const soundPath = getFallbackSoundPath(text);
+    if (soundPath) fetch(soundPath).catch(() => { /* loaded again when played */ });
+  }
+};
+
+/**
  * Speaks the given text using standard SpeechSynthesis pattern
  */
 const speak = (text: string): void => {
   if (!enabled) return;
 
   // Always cancel before speaking to prevent queue buildup
-  synthesis.cancel();
+  cancel();
 
-  // Check for voices
-  if (voices.length === 0) {
-    voices = synthesis.getVoices();
-  }
+  // Voices can load late
+  if (voices.length === 0) loadVoices();
 
-  // Fallback if no voices available
-  if (voices.length === 0) {
-    const soundPath = getFallbackSoundPath(text);
-    if (soundPath) {
-      console.log(`[Audio] Fallback playing: ${soundPath}`);
-      const audio = new Audio(soundPath);
-      audio.play().catch(e => console.warn('Fallback audio playback failed:', e));
-      return;
-    } else {
-      console.warn(`[Audio] No voice and no fallback for: "${text}"`);
-      // Fallback to beep if we can't speak it
-      playBeep(440, 200);
-      return;
-    }
+  if (!synthesis || voices.length === 0) {
+    playRecording(text);
+    return;
   }
 
   const utterance = new SpeechSynthesisUtterance(text);
-  const lang = 'en-US';
-  utterance.lang = lang;
-  utterance.rate = 1.0;
-  utterance.pitch = 1.0;
-  utterance.volume = 1.0;
-
-  if (voices.length > 0) {
-    let selectedVoice = voices.find(v => v.lang === 'en-US');
-    if (!selectedVoice) selectedVoice = voices.find(v => v.lang.startsWith('en'));
-    if (!selectedVoice && navigator.language) selectedVoice = voices.find(v => v.lang === navigator.language);
-    if (!selectedVoice) selectedVoice = voices[0];
-
-    if (selectedVoice) {
-      utterance.voice = selectedVoice;
-    }
-  }
+  utterance.lang = 'en-US';
+  utterance.voice =
+    voices.find(v => v.lang === 'en-US') ??
+    voices.find(v => v.lang.startsWith('en')) ??
+    voices.find(v => v.lang === navigator.language) ??
+    voices[0];
 
   utterance.onerror = (event) => {
+    // Being cut off by the next sound or by a pause is not a failure
+    if (event.error === 'interrupted' || event.error === 'canceled') return;
     console.warn('[Audio] Speech synthesis error:', event.error);
-    playBeep(440, 200);
+    playRecording(text);
   };
 
   synthesis.speak(utterance);
@@ -214,12 +210,16 @@ const speakOperation = (operation: string) => speak(operation);
 const playSuccess = () => playBeep(800, 150);
 const playError = () => playBeep(200, 150);
 
-const cancel = () => synthesis.cancel();
+const cancel = () => {
+  synthesis?.cancel();
+  recording?.pause();
+  recording = null;
+};
 
 const setEnabled = (newEnabled: boolean) => {
   enabled = newEnabled;
   if (!enabled) {
-    synthesis.cancel();
+    cancel();
     if (audioContext) {
       audioContext.suspend();
     }
@@ -235,8 +235,6 @@ const playApplause = () => {
   audio.play().catch(e => console.warn('Applause playback failed:', e));
 };
 
-const hasVoices = () => voices.length > 0;
-
 export const audioSystem = {
   resume,
   speak,
@@ -250,6 +248,6 @@ export const audioSystem = {
   playApplause,
   cancel,
   setEnabled,
-  hasVoices
+  preload
 };
 

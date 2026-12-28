@@ -16,12 +16,13 @@ export type SoundSet = 'letters' | 'numbers' | 'nato' | 'piano' | 'morse';
 
 export type ModalityType = 'position' | 'sound' | 'color' | 'visual' | 'shape';
 
+export type Theme = 'system' | 'light' | 'dark';
+
 export type ShapeType = 'circle' | 'triangle' | 'square' | 'diamond';
 
 export interface GameConfig {
-  // Window settings
-  windowFullscreen: boolean;
-  blackBackground: boolean;
+  // Appearance
+  theme: Theme;
 
   // Game settings
   trialsPerSession: number;
@@ -43,14 +44,10 @@ export interface GameConfig {
 
   // Advanced features
   variableNBack: boolean;
-  crabBack: boolean;
-  multiStimMode: boolean;
-  interferenceLevel: number; // 0 to 1
   auditoryImpairment: boolean;
 
   // Arithmetic settings (for arithmetic modes)
   arithmeticMaxNumber: number;
-  arithmeticUseNegatives: boolean;
   arithmeticOperations: {
     addition: boolean;
     subtraction: boolean;
@@ -59,7 +56,6 @@ export interface GameConfig {
   };
 
   // UI settings
-  showManualMode: boolean;
   disableVisualInputConfirmation: boolean;
 }
 
@@ -93,25 +89,44 @@ export interface Trial {
   timestamp: number;
 }
 
+/** How the player's responses for one modality compare with the real matches */
+export interface ResponseCounts {
+  hits: number;
+  misses: number;
+  falseAlarms: number;
+  correctRejections: number;
+}
+
+/** What a finished session did to the player's level */
+export type LevelOutcome = 'up' | 'down' | 'strike' | 'stay' | 'fixed';
+
 export interface Session {
   id: string;
   profileId: string;
   gameMode: GameMode;
   nBackLevel: number;
-  trials: Trial[];
+  trials: Trial[]; // empty for sessions saved in history, to keep storage small
   startTime: number;
   endTime?: number;
+  pausedMs?: number; // time spent paused, excluded from the duration
 
   // Scoring
   positionScore?: number; // percentage
   soundScore?: number; // percentage
   colorScore?: number; // percentage
   visualScore?: number; // percentage
+  shapeScore?: number; // percentage
   arithmeticScore?: number; // percentage
   totalScore: number; // percentage
 
+  // Outcome
+  counts?: Partial<Record<ModalityType, ResponseCounts>>;
+  levelOutcome?: LevelOutcome;
+  nextLevel?: number;
+
   // Session metadata
-  isManualMode: boolean;
+  fixedLevel?: boolean;
+  isManualMode?: boolean; // only on sessions saved by older versions
   config: GameConfig;
 }
 
@@ -131,6 +146,7 @@ export interface Profile {
   currentNBackLevel: number;
   currentGameMode: GameMode;
   strikeCount: number; // for tracking failures
+  fixedLevel?: boolean; // keep the level unchanged after each session
 
   // Stats
   dailyStats: Record<string, DailyStats>; // keyed by date
@@ -139,54 +155,9 @@ export interface Profile {
   config: GameConfig;
 }
 
-export interface GameState {
-  // Current session
-  currentSession: Session | null;
-  currentTrial: Trial | null;
-  trialIndex: number;
-
-  // Timing
-  trialStartTime: number;
-  timeRemaining: number;
-
-  // UI state
-  isPlaying: boolean;
-  isPaused: boolean;
-  showingResult: boolean;
-
-  // Current profile
-  activeProfile: Profile | null;
-}
-
-export interface MatchCheck {
-  position: boolean;
-  sound: boolean;
-  color?: boolean;
-  visual?: boolean;
-  shape?: boolean;
-}
-
-// Scoring types
-export interface ModalityScore {
-  correct: number;
-  total: number;
-  percentage: number;
-}
-
-export interface SessionScore {
-  position?: ModalityScore;
-  sound?: ModalityScore;
-  color?: ModalityScore;
-  visual?: ModalityScore;
-  shape?: ModalityScore;
-  arithmetic?: ModalityScore;
-  total: number;
-}
-
 // Default configuration
 export const DEFAULT_CONFIG: GameConfig = {
-  windowFullscreen: false,
-  blackBackground: false,
+  theme: 'system',
   trialsPerSession: 20,
   timePerTrial: 3000,
   stimulusDuration: 1000,
@@ -198,19 +169,14 @@ export const DEFAULT_CONFIG: GameConfig = {
   musicVolume: 0.5,
   soundSets: ['letters'],
   variableNBack: false,
-  crabBack: false,
-  multiStimMode: false,
-  interferenceLevel: 0,
   auditoryImpairment: false,
   arithmeticMaxNumber: 12,
-  arithmeticUseNegatives: false,
   arithmeticOperations: {
     addition: true,
     subtraction: true,
     multiplication: true,
     division: true,
   },
-  showManualMode: false,
   disableVisualInputConfirmation: false,
 };
 
@@ -295,6 +261,12 @@ export const GAME_MODE_CONFIGS: Record<GameMode, GameModeConfig> = {
     supportsJaeggi: false,
   },
 };
+
+/** Modes that are finished and offered to players. The rest are kept for later. */
+export const PLAYABLE_MODES: GameMode[] = ['dual-nback', 'triple-nback', 'quadruple-combination'];
+
+/** Highest level a session can move to */
+export const MAX_LEVEL = 9;
 
 // Sound and visual constants
 export const LETTERS = ['C', 'H', 'K', 'L', 'Q', 'R', 'S', 'T'];

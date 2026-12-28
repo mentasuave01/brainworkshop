@@ -1,0 +1,30 @@
+.guide { display: grid; grid-template-columns: 1fr; gap: 12px; justify-items: center; text-align: center; }
+.guide-strip {
+  display: grid;
+  justify-content: center;
+  width: 100%;
+  grid-template-columns: repeat(var(--boards), minmax(0, 76px));
+  column-gap: clamp(8px, 1.4vw, 14px);
+  row-gap: 6px;
+}
+/* Joins the middle of the first board to the middle of the last */
+.guide-bridge {
+  grid-column: 1 / -1;
+  margin-inline: calc(50% / var(--boards));
+  height: 12px;
+  border: 3px solid var(--accent);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+}
+.guide-board {
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  gap: 2px;
+  aspect-ratio: 1;
+}
+.guide-board i { border-radius: 18%; background: var(--cell); }
+.guide-board .hole { background: none; }
+.guide-board .lit { background: var(--control-line); }
+.match .guide-board .lit { background: var(--accent); }
+.guide figcaption { color: var(--muted); font-size: 0.9375rem; }
+.guide strong { color: var(--ink); }

@@ -10,15 +10,9 @@ This is a complete TypeScript + Solid.js port of Brain Workshop that runs in the
 - [x] Full TypeScript type system with comprehensive interfaces
 - [x] N-back algorithm and trial generation
 - [x] Adaptive level adjustment with "three strikes" system
-- [x] All 10 game modes:
-  - Position N-Back
-  - Audio N-Back
-  - Dual N-Back
-  - Triple N-Back
-  - Dual/Triple/Quadruple Combination N-Back
-  - Arithmetic/Dual/Triple Arithmetic N-Back
+- [x] Game modes: Dual, Triple and Quad N-Back (the others are partly built and hidden)
 - [x] Session scoring system (standard and Jaeggi modes)
-- [x] Keyboard controls (A, L, F keys)
+- [x] Keyboard controls (A, L, F, J keys)
 - [x] Pause/quit functionality (ESC key)
 
 ### State Management
@@ -75,14 +69,10 @@ This is a complete TypeScript + Solid.js port of Brain Workshop that runs in the
   - [x] Threshold values
   - [x] Sound set selection
   - [x] Enable/disable music
-  - [x] Fullscreen toggle
-  - [x] Black background option
+  - [x] Light and dark theme
   - [x] Jaeggi mode toggle
 
 ## 🚧 Pending Features (Future Enhancements)
-
-### Statistics & Visualization
-- [ ] Improve UI/UX of statistics dashboard
 
 ### Manual Mode Enhancements
 - [ ] Manual controls overlay during gameplay
@@ -92,18 +82,14 @@ This is a complete TypeScript + Solid.js port of Brain Workshop that runs in the
 - [ ] Visual indicator for manual mode
 
 ### Advanced Game Features
-- [ ] Variable N-Back mode (random n per trial)
 - [ ] Crab Back mode (reversed n-back matching)
 - [ ] Multi-stimulus mode (multiple objects per trial)
 - [ ] Interference levels (trick trials)
 - [ ] Custom match pattern generation
 
 ### UI/UX Improvements
-- [ ] Mobile responsive design
-- [ ] Touch controls for mobile devices
 - [ ] Keyboard shortcut reference (press H for help)
 - [ ] Sound test feature
-- [ ] Volume controls
 - [ ] Color scheme customization
 - [ ] Animation settings
 - [ ] Tutorial/onboarding screen

@@ -4,7 +4,7 @@ import type {
   GameConfig,
   Session,
   ModalityType,
-  ShapeType,
+  ResponseCounts,
 } from '../types';
 import {
   LETTERS,
@@ -13,9 +13,22 @@ import {
   COLORS,
   SHAPES,
   POSITIONS,
-  ARITHMETIC_OPERATIONS,
   GAME_MODE_CONFIGS,
+  MAX_LEVEL,
 } from '../types';
+
+/** Trials that can contain a match in every session, however high the level */
+const MIN_SCORED_TRIALS = 10;
+/** Matches per modality in Jaeggi mode */
+const JAEGGI_MATCHES = 4;
+
+/**
+ * Number of trials in a session. The first n have nothing to match, so short
+ * sessions grow at high levels.
+ */
+export function sessionLength(nBackLevel: number, config: GameConfig): number {
+  return Math.max(config.trialsPerSession, nBackLevel + MIN_SCORED_TRIALS);
+}
 
 /**
  * Generates a sequence of trials for an n-back session
@@ -26,16 +39,15 @@ export function generateTrials(
   config: GameConfig
 ): Trial[] {
   const trials: Trial[] = [];
-  const numTrials = config.trialsPerSession;
+  const numTrials = sessionLength(nBackLevel, config);
   const modalities = GAME_MODE_CONFIGS[gameMode].modalities;
 
   // Get sound set
   const soundSet = getSoundSet(config.soundSets[0] || 'letters');
 
-  // For Jaeggi mode, we need exactly 4 visual, 4 audio, and 2 simultaneous matches
   const matchPatterns = config.jaeggiMode
-    ? generateJaeggiMatchPattern(numTrials, nBackLevel)
-    : generateRandomMatchPattern(numTrials, nBackLevel, config.interferenceLevel);
+    ? generateJaeggiMatchPattern(numTrials, nBackLevel, modalities)
+    : generateRandomMatchPattern(numTrials, nBackLevel, modalities);
 
   for (let i = 0; i < numTrials; i++) {
     const trial: Trial = {
@@ -86,7 +98,7 @@ export function generateTrials(
     if (i >= trial.nBackLevel) {
       const nBackTrial = trials[i - trial.nBackLevel];
 
-      if (matchPatterns.position[i]) {
+      if (matchPatterns.position?.[i]) {
         trial.position = nBackTrial.position;
         trial.positionShouldMatch = true;
       } else {
@@ -95,7 +107,7 @@ export function generateTrials(
         }
       }
 
-      if (matchPatterns.sound[i]) {
+      if (matchPatterns.sound?.[i]) {
         trial.sound = nBackTrial.sound;
         trial.soundShouldMatch = true;
       } else {
@@ -150,109 +162,75 @@ export function generateTrials(
   return trials;
 }
 
+type MatchPattern = Partial<Record<ModalityType, boolean[]>>;
+
+function shuffle<T>(items: T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+
+/** Indices of the trials that have a trial n steps before them */
+function matchableIndices(numTrials: number, nBackLevel: number): number[] {
+  return Array.from(
+    { length: Math.max(0, numTrials - nBackLevel) },
+    (_, i) => i + nBackLevel
+  );
+}
+
 /**
- * Generates match pattern for Jaeggi mode (fixed number of matches)
+ * Generates match pattern for Jaeggi mode: exactly 4 matches in every active
+ * modality. Position and sound share 2 of theirs, as in the original protocol.
  */
 function generateJaeggiMatchPattern(
   numTrials: number,
-  nBackLevel: number
-): {
-  position: boolean[];
-  sound: boolean[];
-  color?: boolean[];
-  visual?: boolean[];
-  shape?: boolean[];
-} {
-  const pattern = {
-    position: Array(numTrials).fill(false),
-    sound: Array(numTrials).fill(false),
+  nBackLevel: number,
+  modalities: ModalityType[]
+): MatchPattern {
+  const available = matchableIndices(numTrials, nBackLevel);
+  const pattern: MatchPattern = {};
+  const mark = (modality: ModalityType, indices: number[]) => {
+    const matches = Array(numTrials).fill(false);
+    for (const index of indices) matches[index] = true;
+    pattern[modality] = matches;
   };
 
-  // Generate 4 position matches, 4 sound matches, 2 simultaneous
-  const availableIndices = Array.from(
-    { length: numTrials - nBackLevel },
-    (_, i) => i + nBackLevel
-  );
-
-  // 2 simultaneous matches
-  for (let i = 0; i < 2; i++) {
-    const idx = availableIndices.splice(
-      Math.floor(Math.random() * availableIndices.length),
-      1
-    )[0];
-    pattern.position[idx] = true;
-    pattern.sound[idx] = true;
-  }
-
-  // 2 more position-only matches
-  for (let i = 0; i < 2; i++) {
-    const idx = availableIndices.splice(
-      Math.floor(Math.random() * availableIndices.length),
-      1
-    )[0];
-    pattern.position[idx] = true;
-  }
-
-  // 2 more sound-only matches
-  for (let i = 0; i < 2; i++) {
-    const idx = availableIndices.splice(
-      Math.floor(Math.random() * availableIndices.length),
-      1
-    )[0];
-    pattern.sound[idx] = true;
+  const order = shuffle(available);
+  for (const modality of modalities) {
+    if (modality === 'position') {
+      mark(modality, order.slice(0, JAEGGI_MATCHES));
+    } else if (modality === 'sound') {
+      mark(modality, order.slice(JAEGGI_MATCHES - 2, JAEGGI_MATCHES * 2 - 2));
+    } else {
+      mark(modality, shuffle(available).slice(0, JAEGGI_MATCHES));
+    }
   }
 
   return pattern;
 }
 
 /**
- * Generates random match pattern with optional interference
+ * Generates a random match pattern: each trial has a 25% chance of a match in
+ * each active modality, and every modality gets at least one.
  */
 function generateRandomMatchPattern(
   numTrials: number,
   nBackLevel: number,
-  interferenceLevel: number
-): {
-  position: boolean[];
-  sound: boolean[];
-  color?: boolean[];
-  visual?: boolean[];
-  shape?: boolean[];
-} {
-  const pattern = {
-    position: Array(numTrials).fill(false),
-    sound: Array(numTrials).fill(false),
-    color: Array(numTrials).fill(false),
-    visual: Array(numTrials).fill(false),
-    shape: Array(numTrials).fill(false),
-  };
+  modalities: ModalityType[]
+): MatchPattern {
+  const available = matchableIndices(numTrials, nBackLevel);
+  const pattern: MatchPattern = {};
 
-  for (let i = nBackLevel; i < numTrials; i++) {
-    // Random matches (about 25-30% chance)
-    if (Math.random() < 0.25) {
-      pattern.position[i] = true;
+  for (const modality of modalities) {
+    const matches = Array(numTrials).fill(false);
+    for (const index of available) matches[index] = Math.random() < 0.25;
+    if (!matches.includes(true)) {
+      matches[available[Math.floor(Math.random() * available.length)]] = true;
     }
-    if (Math.random() < 0.25) {
-      pattern.sound[i] = true;
-    }
-    if (Math.random() < 0.25) {
-      pattern.color[i] = true;
-    }
-    if (Math.random() < 0.25) {
-      pattern.visual[i] = true;
-    }
-    if (Math.random() < 0.25) {
-      pattern.shape[i] = true;
-    }
-
-    // Add interference (trick trials)
-    if (Math.random() < interferenceLevel) {
-      // Make it match n-1 or n+1 instead (but not n)
-      const offset = Math.random() < 0.5 ? -1 : 1;
-      if (i + offset >= 0 && i + offset < numTrials) {
-        // Don't actually implement the trick here; this would be done in generation
-      }
-    }
+    pattern[modality] = matches;
   }
 
   return pattern;
@@ -315,38 +293,58 @@ function calculateArithmetic(
 }
 
 /**
- * Checks if user response is correct for a trial
+ * Counts hits, misses, false alarms and correct rejections for each active
+ * modality. The first n trials cannot be matches, so they are skipped.
  */
-export function checkTrialResponse(trial: Trial): {
-  positionCorrect: boolean;
-  soundCorrect: boolean;
-  colorCorrect?: boolean;
-  visualCorrect?: boolean;
-  shapeCorrect?: boolean;
-  arithmeticCorrect?: boolean;
-} {
-  return {
-    positionCorrect:
-      trial.positionMatch === trial.positionShouldMatch,
-    soundCorrect:
-      trial.soundMatch === trial.soundShouldMatch,
-    colorCorrect:
-      trial.colorShouldMatch !== undefined
-        ? trial.colorMatch === trial.colorShouldMatch
-        : undefined,
-    visualCorrect:
-      trial.visualShouldMatch !== undefined
-        ? trial.visualMatch === trial.visualShouldMatch
-        : undefined,
-    shapeCorrect:
-      trial.shapeShouldMatch !== undefined
-        ? trial.shapeMatch === trial.shapeShouldMatch
-        : undefined,
-    arithmeticCorrect:
-      trial.arithmeticCorrectAnswer
-        ? trial.arithmeticAnswer === trial.arithmeticCorrectAnswer
-        : undefined,
-  };
+export function countResponses(
+  session: Pick<Session, 'gameMode' | 'nBackLevel' | 'trials'>
+): Partial<Record<ModalityType, ResponseCounts>> {
+  const counts: Partial<Record<ModalityType, ResponseCounts>> = {};
+
+  for (const modality of GAME_MODE_CONFIGS[session.gameMode].modalities) {
+    const count: ResponseCounts = { hits: 0, misses: 0, falseAlarms: 0, correctRejections: 0 };
+
+    for (const trial of session.trials) {
+      if (trial.index < session.nBackLevel) continue;
+      const isMatch = trial[`${modality}ShouldMatch`] === true;
+      const pressed = trial[`${modality}Match`] === true;
+
+      if (isMatch && pressed) count.hits++;
+      else if (isMatch) count.misses++;
+      else if (pressed) count.falseAlarms++;
+      else count.correctRejections++;
+    }
+
+    counts[modality] = count;
+  }
+
+  return counts;
+}
+
+/**
+ * Standard score: hits / (hits + misses + false alarms).
+ * Undefined when there was nothing to score.
+ */
+function standardScore({ hits, misses, falseAlarms }: ResponseCounts): number | undefined {
+  const total = hits + misses + falseAlarms;
+  return total > 0 ? (hits / total) * 100 : undefined;
+}
+
+/**
+ * Jaeggi score: the average of the share of matches found and the share of
+ * non-matches left alone. Weighing both equally means neither doing nothing nor
+ * pressing on every trial can pass. Finding no match at all scores 0.
+ */
+function jaeggiScore(count: ResponseCounts): number | undefined {
+  const { hits, misses, falseAlarms, correctRejections } = count;
+  const matches = hits + misses;
+  const nonMatches = falseAlarms + correctRejections;
+  if (matches + nonMatches === 0) return undefined;
+  if (hits === 0) return 0;
+
+  const hitRate = hits / matches;
+  const rejectionRate = nonMatches > 0 ? correctRejections / nonMatches : 1;
+  return ((hitRate + rejectionRate) / 2) * 100;
 }
 
 /**
@@ -361,149 +359,39 @@ export function calculateSessionScore(session: Session): {
   arithmeticScore?: number;
   totalScore: number;
 } {
-  const modalities = GAME_MODE_CONFIGS[session.gameMode].modalities;
+  const { jaeggiMode } = session.config;
+  const { modalities } = GAME_MODE_CONFIGS[session.gameMode];
+  const counts = countResponses(session);
+  const scores: ReturnType<typeof calculateSessionScore> = { totalScore: 0 };
 
-  // Track stats per modality
-  const stats = {
-    position: { correct: 0, total: 0 },
-    sound: { correct: 0, total: 0 },
-    color: { correct: 0, total: 0 },
-    visual: { correct: 0, total: 0 },
-    shape: { correct: 0, total: 0 },
-    arithmetic: { correct: 0, total: 0 },
-  };
-
-  for (const trial of session.trials) {
-    // Skip the first n trials as they cannot be matches
-    if (trial.index < session.nBackLevel) continue;
-
-    const check = checkTrialResponse(trial);
-    const isJaeggi = session.config.jaeggiMode;
-
-    // Helper to process modality scoring
-    const processModality = (
-      modality: 'position' | 'sound' | 'color' | 'visual' | 'shape' | 'arithmetic',
-      shouldMatch: boolean | undefined,
-      match: boolean | null | undefined,
-      isCorrect: boolean | undefined
-    ) => {
-      // In Jaeggi mode, we count every trial and verify accuracy (True Positive + True Negative)
-      if (isJaeggi) {
-        stats[modality].total++;
-        // User response is true if they pressed match, false otherwise
-        const userResponse = match === true;
-        // Correct if response matches expectation
-        // If shouldMatch is undefined (e.g. arithmetic not active), we shouldn't be here really,
-        // but for safety treat undefined as false.
-        if (userResponse === (shouldMatch || false)) {
-          stats[modality].correct++;
-        }
-      } else {
-        // Standard mode: Signal Detection Theory (SDT) simplified
-        // Count trial ONLY if:
-        // 1. It was a Target (shouldMatch is true) -> Checks for Hit (Correct) or Miss (Wrong)
-        // 2. OR User claimed it was a Target (match is true) -> Checks for False Alarm (Wrong) or Hit (Correct)
-        // Correct Rejections (shouldMatch=false, match=null/false) are NOT counted in the total.
-
-        const userSaidYes = match === true;
-
-        if ((shouldMatch === true) || userSaidYes) {
-          stats[modality].total++;
-          if (isCorrect === true) {
-            stats[modality].correct++;
-          }
-        }
-      }
-    };
-
-    if (modalities.includes('position')) {
-      processModality('position', trial.positionShouldMatch, trial.positionMatch, check.positionCorrect);
-    }
-
-    if (modalities.includes('sound')) {
-      processModality('sound', trial.soundShouldMatch, trial.soundMatch, check.soundCorrect);
-    }
-
-    if (modalities.includes('color') && check.colorCorrect !== undefined) {
-      processModality('color', trial.colorShouldMatch, trial.colorMatch, check.colorCorrect);
-    }
-
-    if (modalities.includes('visual') && check.visualCorrect !== undefined) {
-      processModality('visual', trial.visualShouldMatch, trial.visualMatch, check.visualCorrect);
-    }
-
-    if (modalities.includes('shape') && check.shapeCorrect !== undefined) {
-      processModality('shape', trial.shapeShouldMatch, trial.shapeMatch, check.shapeCorrect);
-    }
-
-    if (trial.arithmeticCorrectAnswer && check.arithmeticCorrect !== undefined) {
-      // Arithmetic is special, usually always requires answer? 
-      // Current logic treats it like others.
-      // Assuming Standard mode logic applies (only count if answer provided or needed)
-      stats.arithmetic.total++;
-      if (check.arithmeticCorrect) stats.arithmetic.correct++;
-    }
+  for (const modality of modalities) {
+    const score = jaeggiMode ? jaeggiScore(counts[modality]!) : standardScore(counts[modality]!);
+    if (score !== undefined) scores[`${modality}Score`] = score;
   }
 
-  const scores: any = {};
+  const arithmetic = { correct: 0, total: 0 };
+  for (const trial of session.trials) {
+    if (trial.index < session.nBackLevel || !trial.arithmeticCorrectAnswer) continue;
+    arithmetic.total++;
+    if (trial.arithmeticAnswer === trial.arithmeticCorrectAnswer) arithmetic.correct++;
+  }
+  if (arithmetic.total > 0) {
+    scores.arithmeticScore = (arithmetic.correct / arithmetic.total) * 100;
+  }
 
-  // Calculate individual modality scores
-  if (stats.position.total > 0) scores.positionScore = (stats.position.correct / stats.position.total) * 100;
-  if (stats.sound.total > 0) scores.soundScore = (stats.sound.correct / stats.sound.total) * 100;
-  if (stats.color.total > 0) scores.colorScore = (stats.color.correct / stats.color.total) * 100;
-  if (stats.visual.total > 0) scores.visualScore = (stats.visual.correct / stats.visual.total) * 100;
-  if (stats.shape.total > 0) scores.shapeScore = (stats.shape.correct / stats.shape.total) * 100;
-  if (stats.arithmetic.total > 0) scores.arithmeticScore = (stats.arithmetic.correct / stats.arithmetic.total) * 100;
-
-  // Total score calculation
-  if (session.config.jaeggiMode) {
-    // Jaeggi mode: use minimum of position and sound scores (or whatever modalities are active)
-    const activeScores = [];
-    if (modalities.includes('position')) activeScores.push(scores.positionScore !== undefined ? scores.positionScore : 0);
-    if (modalities.includes('sound')) activeScores.push(scores.soundScore !== undefined ? scores.soundScore : 0);
-    if (modalities.includes('color')) activeScores.push(scores.colorScore !== undefined ? scores.colorScore : 0);
-    if (modalities.includes('visual')) activeScores.push(scores.visualScore !== undefined ? scores.visualScore : 0);
-    if (modalities.includes('shape')) activeScores.push(scores.shapeScore !== undefined ? scores.shapeScore : 0);
-
-    scores.totalScore = activeScores.length > 0 ? Math.min(...activeScores) : 0;
+  if (jaeggiMode) {
+    // The weakest modality decides
+    scores.totalScore = Math.min(...modalities.map((modality) => scores[`${modality}Score`] ?? 0));
   } else {
-    // Standard mode: Sum of all Rights / Sum of all Wrongs (Total Considered)
-    // Score = TotalCorrect / TotalConsidered
-
-    let grandTotalCorrect = 0;
-    let grandTotalConsidered = 0;
-
-    // Only sum for active modalities
-    if (modalities.includes('position')) {
-      grandTotalCorrect += stats.position.correct;
-      grandTotalConsidered += stats.position.total;
+    // All modalities pooled together
+    let correct = arithmetic.correct;
+    let total = arithmetic.total;
+    for (const modality of modalities) {
+      const { hits, misses, falseAlarms } = counts[modality]!;
+      correct += hits;
+      total += hits + misses + falseAlarms;
     }
-    if (modalities.includes('sound')) {
-      grandTotalCorrect += stats.sound.correct;
-      grandTotalConsidered += stats.sound.total;
-    }
-    if (modalities.includes('color')) {
-      grandTotalCorrect += stats.color.correct;
-      grandTotalConsidered += stats.color.total;
-    }
-    if (modalities.includes('visual')) {
-      grandTotalCorrect += stats.visual.correct;
-      grandTotalConsidered += stats.visual.total;
-    }
-    if (modalities.includes('shape')) {
-      grandTotalCorrect += stats.shape.correct;
-      grandTotalConsidered += stats.shape.total;
-    }
-    // Arithmetic might be mixed in
-    if (modalities.includes('arithmetic') || session.gameMode.includes('arithmetic')) {
-      grandTotalCorrect += stats.arithmetic.correct;
-      grandTotalConsidered += stats.arithmetic.total;
-    }
-
-    scores.totalScore =
-      grandTotalConsidered > 0
-        ? (grandTotalCorrect / grandTotalConsidered) * 100
-        : 0;
+    scores.totalScore = total > 0 ? (correct / total) * 100 : 0;
   }
 
   return scores;
@@ -525,8 +413,8 @@ export function determineNextLevel(
   let newStrikeCount = strikeCount;
 
   if (score >= config.increaseThreshold) {
-    // Increase level
-    nextLevel = currentLevel + 1;
+    // Increase level, up to the maximum
+    nextLevel = Math.max(currentLevel, Math.min(MAX_LEVEL, currentLevel + 1));
     newStrikeCount = 0;
   } else if (score < config.maintainThreshold) {
     // Add a strike

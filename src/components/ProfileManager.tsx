@@ -1,104 +1,80 @@
-import { createSignal, For, Show } from 'solid-js';
+import { For, Show, createSignal } from 'solid-js';
 import { gameStore, gameActions } from '../stores/gameStore';
-import './ProfileManager.css';
+import { allSessions } from '../utils/history';
+import type { Profile } from '../types';
+import { Icon } from './Icons';
 
-interface ProfileManagerProps {
-    onClose: () => void;
-    forceCreate?: boolean; // If true, user cannot close without creating/selecting a profile
-}
+const ProfileManager = () => {
+  const [name, setName] = createSignal('');
 
-const ProfileManager = (props: ProfileManagerProps) => {
-    const [newProfileName, setNewProfileName] = createSignal('');
+  const createProfile = (e: Event) => {
+    e.preventDefault();
+    if (!name().trim()) return;
+    gameActions.setActiveProfile(gameActions.createProfile(name().trim()));
+    setName('');
+  };
 
-    const handleCreateProfile = (e: Event) => {
-        e.preventDefault();
-        if (newProfileName().trim()) {
-            const id = gameActions.createProfile(newProfileName().trim());
-            gameActions.setActiveProfile(id);
-            setNewProfileName('');
-            if (!props.forceCreate) {
-                // Optional: auto-close on create? Maybe not, let them see it created.
-            } else {
-                props.onClose();
-            }
-        }
-    };
+  const deleteProfile = (profile: Profile) => {
+    if (confirm(`Delete "${profile.name}" and all of its sessions? This cannot be undone.`)) {
+      gameActions.deleteProfile(profile.id);
+    }
+  };
 
-    const handleSwitchProfile = (profileId: string) => {
-        gameActions.setActiveProfile(profileId);
-        if (props.forceCreate) {
-            props.onClose();
-        }
-    };
+  const summary = (profile: Profile) => {
+    const count = allSessions(profile).length;
+    return `${profile.currentNBackLevel}-back, ${count} ${count === 1 ? 'session' : 'sessions'}`;
+  };
 
-    const handleDeleteProfile = (e: Event, profileId: string, name: string) => {
-        e.stopPropagation();
-        if (confirm(`Are you sure you want to delete profile "${name}"? This cannot be undone.`)) {
-            gameActions.deleteProfile(profileId);
-        }
-    };
+  return (
+    <>
+      <ul class="profile-list">
+        <For each={gameStore.profiles}>
+          {(profile) => (
+            <li class="profile-row">
+              <button
+                type="button"
+                class="profile-choice"
+                aria-pressed={gameStore.activeProfileId === profile.id}
+                onClick={() => gameActions.setActiveProfile(profile.id)}
+              >
+                <span>
+                  <strong>{profile.name}</strong>
+                  <small>{summary(profile)}</small>
+                </span>
+                <Show when={gameStore.activeProfileId === profile.id}><Icon name="check" /></Show>
+              </button>
+              <Show when={gameStore.profiles.length > 1}>
+                <button
+                  type="button"
+                  class="icon-button"
+                  aria-label={`Delete ${profile.name}`}
+                  onClick={() => deleteProfile(profile)}
+                >
+                  <Icon name="trash" />
+                </button>
+              </Show>
+            </li>
+          )}
+        </For>
+      </ul>
 
-    return (
-        <div class="profile-manager-container">
-            <Show when={props.forceCreate}>
-                <div class="force-create-message">
-                    <p>Please create a profile to start tracking your progress.</p>
-                </div>
-            </Show>
-
-            <div class="profile-list">
-                <For each={gameStore.profiles} fallback={<div class="empty-state">No profiles found</div>}>
-                    {(profile) => (
-                        <div
-                            class={`profile-item ${gameStore.activeProfileId === profile.id ? 'active' : ''}`}
-                            onClick={() => handleSwitchProfile(profile.id)}
-                        >
-                            <div class="profile-info-left">
-                                <span class="profile-name">{profile.name}</span>
-                                <span class="profile-details">
-                                    Level {profile.currentNBackLevel} • {Object.keys(profile.dailyStats).length} sessions
-                                </span>
-                            </div>
-
-                            <div class="profile-actions">
-                                <Show when={gameStore.profiles.length > 1 || !props.forceCreate}>
-                                    <button
-                                        class="delete-button"
-                                        onClick={(e) => handleDeleteProfile(e, profile.id, profile.name)}
-                                        title="Delete Profile"
-                                    >
-                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                                            <path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z" />
-                                        </svg>
-                                    </button>
-                                </Show>
-                            </div>
-                        </div>
-                    )}
-                </For>
-            </div>
-
-            <div class="create-profile-section">
-                <h3>Create New Profile</h3>
-                <form class="create-profile-form" onSubmit={handleCreateProfile}>
-                    <input
-                        type="text"
-                        placeholder="Enter profile name..."
-                        value={newProfileName()}
-                        onInput={(e) => setNewProfileName(e.currentTarget.value)}
-                        maxLength={20}
-                    />
-                    <button
-                        type="submit"
-                        class="create-button"
-                        disabled={!newProfileName().trim()}
-                    >
-                        Create
-                    </button>
-                </form>
-            </div>
+      <form class="new-profile" onSubmit={createProfile}>
+        <label for="new-profile-name">New profile</label>
+        <div>
+          <input
+            id="new-profile-name"
+            type="text"
+            placeholder="Name"
+            autocomplete="off"
+            maxLength={20}
+            value={name()}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
+          <button type="submit" class="secondary-button" disabled={!name().trim()}>Add</button>
         </div>
-    );
+      </form>
+    </>
+  );
 };
 
 export default ProfileManager;

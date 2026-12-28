@@ -1,7 +1,7 @@
 /* @refresh reload */
 import { render } from 'solid-js/web';
 import App from './App';
-import 'chartist/dist/index.css';
+import { registerServiceWorker } from './utils/install';
 
 const root = document.getElementById('root');
 
@@ -10,3 +10,4 @@ if (!root) {
 }
 
 render(() => <App />, root);
+registerServiceWorker();

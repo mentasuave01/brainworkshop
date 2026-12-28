@@ -1,12 +1,27 @@
-import { createStore } from 'solid-js/store';
-import type { Profile, Session, Trial, GameMode, GameConfig } from '../types';
-import { DEFAULT_CONFIG, GAME_MODE_CONFIGS } from '../types';
+import { createStore, unwrap } from 'solid-js/store';
+import type {
+  GameConfig,
+  GameMode,
+  LevelOutcome,
+  ModalityType,
+  Profile,
+  Session,
+  Trial,
+} from '../types';
+import { DEFAULT_CONFIG, GAME_MODE_CONFIGS, MAX_LEVEL, PLAYABLE_MODES } from '../types';
 import {
-  generateTrials,
   calculateSessionScore,
+  countResponses,
   determineNextLevel,
+  generateTrials,
 } from '../utils/gameEngine';
+import { normalizeConfig } from '../utils/config';
+import { localDateKey } from '../utils/history';
 import { debugLogger } from '../utils/debugLogger';
+
+const PROFILES_KEY = 'brainworkshop-profiles';
+const ACTIVE_PROFILE_KEY = 'brainworkshop-activeProfile';
+const DAMAGED_PROFILES_KEY = 'brainworkshop-profiles-damaged';
 
 interface GameStore {
   // Profiles
@@ -20,13 +35,9 @@ interface GameStore {
   // UI state
   isPlaying: boolean;
   isPaused: boolean;
+  pausedAt: number;
   showingResult: boolean;
-  isManualMode: boolean;
-  fixLevel: boolean;
-
-  // Timing
-  trialStartTime: number;
-  timeRemaining: number;
+  saveFailed: boolean; // the browser refused to store the latest changes
 }
 
 const [gameStore, setGameStore] = createStore<GameStore>({
@@ -36,18 +47,60 @@ const [gameStore, setGameStore] = createStore<GameStore>({
   currentTrialIndex: 0,
   isPlaying: false,
   isPaused: false,
+  pausedAt: 0,
   showingResult: false,
-  isManualMode: false,
-  fixLevel: false,
-  trialStartTime: 0,
-  timeRemaining: 0,
+  saveFailed: false,
 });
+
+/** Repairs a stored profile, so missing or invalid values cannot break the game */
+function normalizeProfile(profile: Profile): Profile {
+  const level = Math.round(profile.currentNBackLevel);
+  return {
+    ...profile,
+    currentNBackLevel: level >= 1 ? level : 2,
+    currentGameMode: PLAYABLE_MODES.includes(profile.currentGameMode)
+      ? profile.currentGameMode
+      : 'dual-nback',
+    strikeCount: profile.strikeCount || 0,
+    dailyStats: profile.dailyStats ?? {},
+    config: normalizeConfig(profile.config),
+  };
+}
+
+/** Removes the trial-by-trial detail from saved sessions. Scores are kept. */
+function withoutTrials(profiles: Profile[]): Profile[] {
+  return profiles.map((profile) => ({
+    ...profile,
+    dailyStats: Object.fromEntries(
+      Object.entries(profile.dailyStats).map(([date, day]) => [
+        date,
+        { ...day, sessions: day.sessions.map((session) => ({ ...session, trials: [] })) },
+      ])
+    ),
+  }));
+}
+
+function updateActiveProfile(changes: Partial<Profile>) {
+  if (!gameActions.getActiveProfile()) return;
+  setGameStore('profiles', (p) => p.id === gameStore.activeProfileId, changes);
+  gameActions.saveToLocalStorage();
+}
+
+function logStimulus(session: Session, index: number) {
+  const t = session.trials[index];
+  if (!t) return;
+  debugLogger.logTrial(index, session.trials.length, t.position, t.sound, {
+    color: t.color,
+    shape: t.shape,
+    visualCue: t.visualCue,
+  });
+}
 
 // Game actions
 export const gameActions = {
   // Profile management
   createProfile(name: string): string {
-    const id = `profile-${Date.now()}`;
+    const id = `profile-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const newProfile: Profile = {
       id,
       name,
@@ -65,15 +118,14 @@ export const gameActions = {
   },
 
   setActiveProfile(profileId: string) {
+    // A running session belongs to the profile that started it
+    if (gameStore.isPlaying) return;
     setGameStore('activeProfileId', profileId);
     gameActions.saveToLocalStorage();
   },
 
   getActiveProfile(): Profile | null {
-    const profile = gameStore.profiles.find(
-      (p) => p.id === gameStore.activeProfileId
-    );
-    return profile || null;
+    return gameStore.profiles.find((p) => p.id === gameStore.activeProfileId) || null;
   },
 
   updateProfileConfig(profileId: string, config: Partial<GameConfig>) {
@@ -81,46 +133,57 @@ export const gameActions = {
       'profiles',
       (p) => p.id === profileId,
       'config',
-      (c) => ({ ...c, ...config })
+      (current) => normalizeConfig({ ...current, ...config })
     );
     gameActions.saveToLocalStorage();
   },
 
   deleteProfile(profileId: string) {
-    setGameStore('profiles', (profiles) => profiles.filter((p) => p.id !== profileId));
+    // There is always at least one profile, and never one missing mid-session
+    if (gameStore.isPlaying || gameStore.profiles.length <= 1) return;
 
-    // If active profile is deleted, switch to another one or null
+    setGameStore('profiles', (profiles) => profiles.filter((p) => p.id !== profileId));
     if (gameStore.activeProfileId === profileId) {
-      const remainingProfiles = gameStore.profiles;
-      if (remainingProfiles.length > 0) {
-        setGameStore('activeProfileId', remainingProfiles[0].id);
-      } else {
-        setGameStore('activeProfileId', null);
-      }
+      setGameStore('activeProfileId', gameStore.profiles[0].id);
     }
     gameActions.saveToLocalStorage();
   },
 
+  setNBackLevel(level: number) {
+    updateActiveProfile({
+      currentNBackLevel: Math.max(1, Math.min(MAX_LEVEL, level)),
+      strikeCount: 0,
+    });
+  },
+
+  setFixedLevel(fixedLevel: boolean) {
+    updateActiveProfile({ fixedLevel });
+  },
+
+  setGameMode(mode: GameMode) {
+    updateActiveProfile({ currentGameMode: mode });
+  },
+
   // Session management
-  startNewSession(gameMode?: GameMode, manualMode: boolean = false, fixLevel: boolean = false) {
+  startNewSession() {
     const profile = gameActions.getActiveProfile();
     if (!profile) return;
 
-    const mode = gameMode || profile.currentGameMode;
+    const mode = profile.currentGameMode;
     const nBackLevel = profile.currentNBackLevel;
-
-    const trials = generateTrials(mode, nBackLevel, profile.config);
+    const config = normalizeConfig(unwrap(profile).config);
 
     const session: Session = {
-      id: `session-${Date.now()}`,
+      id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       profileId: profile.id,
       gameMode: mode,
       nBackLevel,
-      trials,
+      trials: generateTrials(mode, nBackLevel, config),
       startTime: Date.now(),
+      pausedMs: 0,
       totalScore: 0,
-      isManualMode: manualMode,
-      config: { ...profile.config },
+      fixedLevel: profile.fixedLevel ?? false,
+      config,
     };
 
     setGameStore({
@@ -128,51 +191,45 @@ export const gameActions = {
       currentTrialIndex: 0,
       isPlaying: true,
       isPaused: false,
+      pausedAt: 0,
       showingResult: false,
-      isManualMode: manualMode,
-      fixLevel: fixLevel,
-      trialStartTime: Date.now(),
-      timeRemaining: profile.config.timePerTrial,
     });
 
-    // Debug log: session start
-    const modeName = GAME_MODE_CONFIGS[mode].name;
-    debugLogger.logSessionStart(modeName, nBackLevel, trials.length, profile.config.jaeggiMode);
-    if (trials.length > 0) {
-      const t = trials[0];
-      debugLogger.logTrial(0, trials.length, t.position, t.sound, {
-        color: t.color,
-        shape: t.shape,
-        visualCue: t.visualCue,
-      });
-    }
+    debugLogger.logSessionStart(
+      GAME_MODE_CONFIGS[mode].name,
+      nBackLevel,
+      session.trials.length,
+      config.jaeggiMode
+    );
+    logStimulus(session, 0);
   },
 
-  recordResponse(
-    modality: 'position' | 'sound' | 'color' | 'visual' | 'shape',
-    value: boolean
-  ) {
-    if (!gameStore.currentSession) return;
+  /** The first n trials have no trial to compare with, so answers don't count yet */
+  canRespond(): boolean {
+    const session = gameStore.currentSession;
+    return (
+      !!session &&
+      gameStore.isPlaying &&
+      !gameStore.isPaused &&
+      gameStore.currentTrialIndex >= session.nBackLevel
+    );
+  },
 
-    const trial =
-      gameStore.currentSession.trials[gameStore.currentTrialIndex];
-    if (!trial) return;
+  recordResponse(modality: ModalityType) {
+    if (!gameActions.canRespond()) return;
 
-    // Debug log: user input
     debugLogger.logUserInput(modality);
-
     setGameStore(
       'currentSession',
       'trials',
       gameStore.currentTrialIndex,
       `${modality}Match`,
-      value
+      true
     );
   },
 
   recordArithmeticAnswer(answer: string) {
-    if (!gameStore.currentSession) return;
-
+    if (!gameActions.canRespond()) return;
     setGameStore(
       'currentSession',
       'trials',
@@ -183,239 +240,171 @@ export const gameActions = {
   },
 
   nextTrial() {
-    if (!gameStore.currentSession) return;
+    const session = gameStore.currentSession;
+    if (!session || !gameStore.isPlaying || gameStore.isPaused) return;
 
-    // Debug log: result of the trial that just ended
-    const prevTrial = gameStore.currentSession.trials[gameStore.currentTrialIndex];
-    if (prevTrial) {
-      // First N trials are non-scoreable (no N-back reference exists)
-      if (prevTrial.index < gameStore.currentSession.nBackLevel) {
-        debugLogger.logTrialSkipped(gameStore.currentTrialIndex);
-      } else {
-        debugLogger.logTrialResult(gameStore.currentTrialIndex, [
-          { name: 'position', shouldMatch: prevTrial.positionShouldMatch, userPressed: prevTrial.positionMatch },
-          { name: 'sound', shouldMatch: prevTrial.soundShouldMatch, userPressed: prevTrial.soundMatch },
-          { name: 'color', shouldMatch: prevTrial.colorShouldMatch, userPressed: prevTrial.colorMatch },
-          { name: 'visual', shouldMatch: prevTrial.visualShouldMatch, userPressed: prevTrial.visualMatch },
-          { name: 'shape', shouldMatch: prevTrial.shapeShouldMatch, userPressed: prevTrial.shapeMatch },
-        ]);
-      }
+    const index = gameStore.currentTrialIndex;
+    const trial = session.trials[index];
+    if (index < session.nBackLevel) {
+      debugLogger.logTrialSkipped(index);
+    } else {
+      debugLogger.logTrialResult(index, [
+        { name: 'position', shouldMatch: trial.positionShouldMatch, userPressed: trial.positionMatch },
+        { name: 'sound', shouldMatch: trial.soundShouldMatch, userPressed: trial.soundMatch },
+        { name: 'color', shouldMatch: trial.colorShouldMatch, userPressed: trial.colorMatch },
+        { name: 'visual', shouldMatch: trial.visualShouldMatch, userPressed: trial.visualMatch },
+        { name: 'shape', shouldMatch: trial.shapeShouldMatch, userPressed: trial.shapeMatch },
+      ]);
     }
 
-    const nextIndex = gameStore.currentTrialIndex + 1;
-
-    if (nextIndex >= gameStore.currentSession.trials.length) {
-      // Session complete
+    if (index + 1 >= session.trials.length) {
       gameActions.endSession();
     } else {
-      setGameStore({
-        currentTrialIndex: nextIndex,
-        trialStartTime: Date.now(),
-        timeRemaining: gameStore.currentSession.config.timePerTrial,
-      });
-
-      // Debug log: new trial stimulus
-      const t = gameStore.currentSession.trials[nextIndex];
-      debugLogger.logTrial(nextIndex, gameStore.currentSession.trials.length, t.position, t.sound, {
-        color: t.color,
-        shape: t.shape,
-        visualCue: t.visualCue,
-      });
+      setGameStore('currentTrialIndex', index + 1);
+      logStimulus(session, index + 1);
     }
   },
 
   endSession() {
-    if (!gameStore.currentSession) return;
+    if (!gameStore.currentSession || !gameStore.isPlaying) return;
 
-    // Set end time
-    setGameStore('currentSession', 'endTime', Date.now());
+    const session = unwrap(gameStore.currentSession);
+    const scores = calculateSessionScore(session);
+    // The session belongs to the profile that started it
+    const profile = gameStore.profiles.find((p) => p.id === session.profileId);
 
-    // Calculate scores
-    const scores = calculateSessionScore(gameStore.currentSession!);
-    setGameStore('currentSession', (current) => ({
-      ...current!,
-      ...scores,
-    }));
+    let nextLevel = session.nBackLevel;
+    let strikeCount = profile?.strikeCount ?? 0;
+    let levelOutcome: LevelOutcome = 'fixed';
 
-    // Update profile stats (only adjust level if not in fixLevel mode)
-    const profile = gameActions.getActiveProfile();
-    if (profile && !gameStore.fixLevel) {
-      // Determine next level
-      const { nextLevel, newStrikeCount } = determineNextLevel(
-        gameStore.currentSession!.nBackLevel,
+    if (!session.fixedLevel) {
+      const next = determineNextLevel(
+        session.nBackLevel,
         scores.totalScore,
-        profile.strikeCount,
-        gameStore.currentSession!.config
+        strikeCount,
+        session.config
       );
+      nextLevel = next.nextLevel;
+      if (nextLevel > session.nBackLevel) levelOutcome = 'up';
+      else if (nextLevel < session.nBackLevel) levelOutcome = 'down';
+      else if (next.newStrikeCount > strikeCount) levelOutcome = 'strike';
+      else levelOutcome = 'stay';
+      strikeCount = next.newStrikeCount;
+    }
 
-      // Update profile
-      const today = new Date().toISOString().split('T')[0];
-      setGameStore(
-        'profiles',
-        (p) => p.id === profile.id,
-        (prof) => {
-          const updatedProfile = { ...prof };
-          updatedProfile.currentNBackLevel = nextLevel;
-          updatedProfile.strikeCount = newStrikeCount;
+    const finished: Session = {
+      ...session,
+      ...scores,
+      endTime: Date.now(),
+      counts: countResponses(session),
+      levelOutcome,
+      nextLevel,
+    };
 
-          // Update daily stats
-          if (!updatedProfile.dailyStats[today]) {
-            updatedProfile.dailyStats[today] = {
-              date: today,
-              sessions: [],
-              averageNBack: 0,
-              totalSessions: 0,
-            };
-          }
+    if (profile) {
+      const date = localDateKey(finished.startTime);
+      const sessions = [...(profile.dailyStats[date]?.sessions ?? []), { ...finished, trials: [] }];
 
-          updatedProfile.dailyStats[today].sessions.push(gameStore.currentSession!);
-          const sessions = updatedProfile.dailyStats[today].sessions;
-          updatedProfile.dailyStats[today].totalSessions = sessions.length;
-          updatedProfile.dailyStats[today].averageNBack =
-            sessions.reduce((sum, s) => sum + s.nBackLevel, 0) /
-            sessions.length;
-
-          return updatedProfile;
-        }
-      );
+      setGameStore('profiles', (p) => p.id === profile.id, {
+        currentNBackLevel: nextLevel,
+        strikeCount,
+        dailyStats: {
+          ...profile.dailyStats,
+          [date]: {
+            date,
+            sessions,
+            totalSessions: sessions.length,
+            averageNBack: sessions.reduce((sum, s) => sum + s.nBackLevel, 0) / sessions.length,
+          },
+        },
+      });
     }
 
     setGameStore({
+      currentSession: finished,
       isPlaying: false,
+      isPaused: false,
       showingResult: true,
     });
 
-    // Debug log: session end
-    const passed = scores.totalScore >= (gameStore.currentSession?.config.increaseThreshold ?? 80);
-    debugLogger.logSessionEnd(scores.totalScore, passed, {
-      position: scores.positionScore,
-      sound: scores.soundScore,
-      color: scores.colorScore,
-      visual: scores.visualScore,
-      arithmetic: scores.arithmeticScore,
-    }, gameStore.currentSession?.config.jaeggiMode ?? true);
+    debugLogger.logSessionEnd(
+      scores.totalScore,
+      scores.totalScore >= session.config.increaseThreshold,
+      {
+        position: scores.positionScore,
+        sound: scores.soundScore,
+        color: scores.colorScore,
+        visual: scores.visualScore,
+        arithmetic: scores.arithmeticScore,
+      },
+      session.config.jaeggiMode
+    );
 
-    // Save to localStorage
     gameActions.saveToLocalStorage();
   },
 
   pauseSession() {
-    setGameStore('isPaused', true);
+    if (!gameStore.isPlaying || gameStore.isPaused) return;
+    setGameStore({ isPaused: true, pausedAt: Date.now() });
   },
 
   resumeSession() {
-    setGameStore('isPaused', false);
-    setGameStore('trialStartTime', Date.now());
+    if (!gameStore.isPaused) return;
+    const pausedFor = Date.now() - gameStore.pausedAt;
+    setGameStore('currentSession', 'pausedMs', (ms) => (ms ?? 0) + pausedFor);
+    setGameStore({ isPaused: false, pausedAt: 0 });
   },
 
   getCurrentTrial(): Trial | null {
-    if (!gameStore.currentSession) return null;
-    return gameStore.currentSession.trials[gameStore.currentTrialIndex] || null;
-  },
-
-  // Manual mode controls
-  setManualMode(enabled: boolean) {
-    setGameStore('isManualMode', enabled);
-  },
-
-  adjustNBackLevel(delta: number) {
-    if (!gameStore.isManualMode) return;
-
-    const profile = gameActions.getActiveProfile();
-    if (!profile) return;
-
-    const newLevel = Math.max(1, profile.currentNBackLevel + delta);
-    setGameStore(
-      'profiles',
-      (p) => p.id === profile.id,
-      'currentNBackLevel',
-      newLevel
-    );
-  },
-
-  setNBackLevel(level: number) {
-    const profile = gameActions.getActiveProfile();
-    if (!profile) return;
-
-    const clampedLevel = Math.max(1, Math.min(9, level));
-    setGameStore(
-      'profiles',
-      (p) => p.id === profile.id,
-      'currentNBackLevel',
-      clampedLevel
-    );
-    gameActions.saveToLocalStorage();
-  },
-
-  setGameMode(mode: GameMode) {
-    const profile = gameActions.getActiveProfile();
-    if (!profile) return;
-
-    setGameStore(
-      'profiles',
-      (p) => p.id === profile.id,
-      'currentGameMode',
-      mode
-    );
-    gameActions.saveToLocalStorage();
-  },
-
-  // Stats management
-  clearSessionHistory(profileId: string) {
-    setGameStore(
-      'profiles',
-      (p) => p.id === profileId,
-      'dailyStats',
-      {}
-    );
-    gameActions.saveToLocalStorage();
-  },
-
-  exportStats(profileId: string): string {
-    const profile = gameStore.profiles.find((p) => p.id === profileId);
-    if (!profile) return '';
-
-    const lines: string[] = ['Date\tAverage N-Back\tSessions'];
-
-    Object.entries(profile.dailyStats)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .forEach(([date, stats]) => {
-        lines.push(
-          `${date}\t${stats.averageNBack.toFixed(2)}\t${stats.totalSessions}`
-        );
-      });
-
-    return lines.join('\n');
+    return gameStore.currentSession?.trials[gameStore.currentTrialIndex] || null;
   },
 
   // Load/save to localStorage
   saveToLocalStorage() {
-    localStorage.setItem('brainworkshop-profiles', JSON.stringify(gameStore.profiles));
-    localStorage.setItem('brainworkshop-activeProfile', gameStore.activeProfileId || '');
+    const write = (profiles: Profile[]) => {
+      localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
+      localStorage.setItem(ACTIVE_PROFILE_KEY, gameStore.activeProfileId || '');
+    };
+
+    try {
+      write(unwrap(gameStore.profiles));
+      setGameStore('saveFailed', false);
+    } catch (error) {
+      // Sessions from older versions carry trial details that nothing reads
+      try {
+        write(withoutTrials(unwrap(gameStore.profiles)));
+        setGameStore('saveFailed', false);
+      } catch {
+        console.error('Failed to save profiles:', error);
+        setGameStore('saveFailed', true);
+      }
+    }
   },
 
   loadFromLocalStorage() {
-    const profilesData = localStorage.getItem('brainworkshop-profiles');
-    const activeProfileId = localStorage.getItem('brainworkshop-activeProfile');
+    let profilesData: string | null = null;
+    let activeProfileId: string | null = null;
 
-    if (profilesData) {
+    try {
+      profilesData = localStorage.getItem(PROFILES_KEY);
+      activeProfileId = localStorage.getItem(ACTIVE_PROFILE_KEY);
+      if (profilesData) {
+        setGameStore('profiles', (JSON.parse(profilesData) as Profile[]).map(normalizeProfile));
+      }
+    } catch (error) {
+      console.error('Failed to load profiles:', error);
+      // Keep the unreadable data instead of overwriting it with a new profile
       try {
-        const profiles = JSON.parse(profilesData);
-        setGameStore('profiles', profiles);
-      } catch (e) {
-        console.error('Failed to load profiles:', e);
+        if (profilesData) localStorage.setItem(DAMAGED_PROFILES_KEY, profilesData);
+      } catch {
+        // Nothing more can be done without storage
       }
     }
 
-    if (activeProfileId) {
-      setGameStore('activeProfileId', activeProfileId);
-    }
+    if (gameStore.profiles.length === 0) gameActions.createProfile('Player 1');
 
-    // If no profiles exist, create a default one
-    if (gameStore.profiles.length === 0) {
-      const defaultProfileId = gameActions.createProfile('default');
-      gameActions.setActiveProfile(defaultProfileId);
-    }
+    const isKnown = gameStore.profiles.some((p) => p.id === activeProfileId);
+    gameActions.setActiveProfile(isKnown ? activeProfileId! : gameStore.profiles[0].id);
   },
 
   // Reset to title screen
@@ -425,9 +414,8 @@ export const gameActions = {
       currentTrialIndex: 0,
       isPlaying: false,
       isPaused: false,
+      pausedAt: 0,
       showingResult: false,
-      trialStartTime: 0,
-      timeRemaining: 0,
     });
   },
 };

@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Brain Workshop",
+  "short_name": "Brain Workshop",
+  "description": "N-back working memory training: match positions, sounds, colors and shapes.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f3f6",
+  "theme_color": "#f5f3f6",
+  "categories": ["education", "games", "health"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

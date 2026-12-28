@@ -1,132 +1,91 @@
-import { Component, createSignal, Show } from 'solid-js';
-import SessionHistory from './Statistics/SessionHistory';
+import { For, Show, createMemo, onCleanup, onMount } from 'solid-js';
+import { gameActions } from '../stores/gameStore';
+import {
+  allSessions,
+  dailyLevels,
+  localDateKey,
+  modalityAverages,
+  sessionsToTsv,
+} from '../utils/history';
+import { MODALITY_INFO } from '../utils/modalities';
+import { Icon } from './Icons';
 import ProgressGraph from './Statistics/ProgressGraph';
-import TrendsAnalysis from './Statistics/TrendsAnalysis';
-import DataExport from './Statistics/DataExport';
+import SessionHistory from './Statistics/SessionHistory';
 import SummaryCards from './Statistics/SummaryCards';
+import './StatisticsScreen.css';
 
-interface StatisticsScreenProps {
-    onBack: () => void;
-}
+const StatisticsScreen = (props: { onBack: () => void }) => {
+  let heading!: HTMLHeadingElement;
+  const profile = () => gameActions.getActiveProfile();
+  const sessions = createMemo(() => allSessions(profile()));
+  const averages = createMemo(() => modalityAverages(sessions()));
 
-const StatisticsScreen: Component<StatisticsScreenProps> = (props) => {
-    const [activeTab, setActiveTab] = createSignal<'dashboard' | 'history' | 'trends' | 'export'>('dashboard');
+  const handleKeyDown = (e: KeyboardEvent) => e.key === 'Escape' && props.onBack();
+  onMount(() => {
+    window.addEventListener('keydown', handleKeyDown);
+    window.scrollTo(0, 0);
+    heading.focus();
+  });
+  onCleanup(() => window.removeEventListener('keydown', handleKeyDown));
 
-    return (
-        <div class="min-h-screen bg-gray-900 text-white flex flex-col">
-            {/* Header - Fixed Top */}
-            <div class="bg-gray-800 shadow-md p-4 sticky top-0 z-10">
-                <div class="max-w-6xl mx-auto w-full flex flex-col sm:flex-row items-center justify-between gap-4 sm:gap-0">
-                    <div class="w-full sm:w-auto flex justify-between items-center">
-                        <button
-                            onClick={props.onBack}
-                            class="px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white font-bold rounded-lg transition-colors flex items-center gap-2 shadow-sm text-sm sm:text-base"
-                        >
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                                <path fill-rule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clip-rule="evenodd" />
-                            </svg>
-                            Back
-                        </button>
-                        <h1 class="text-xl font-bold text-white sm:hidden">Statistics</h1>
-                    </div>
-                    <h1 class="text-2xl font-bold text-white hidden sm:block">Statistics & Progress</h1>
-                    <div class="w-32 hidden sm:block"></div> {/* Spacer for centering */}
-                </div>
-            </div>
+  const exportSessions = () => {
+    const blob = new Blob([sessionsToTsv(sessions())], { type: 'text/tab-separated-values;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `brainworkshop_sessions_${localDateKey(Date.now())}.tsv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
-            {/* Main Content Area */}
-            <div class="flex-1 max-w-6xl mx-auto w-full p-4 md:p-8 flex flex-col">
+  return (
+    <main class="page statistics">
+      <header class="statistics-header">
+        <button class="icon-button" aria-label="Back" onClick={props.onBack}><Icon name="back" /></button>
+        <h1 ref={heading} tabindex="-1">Statistics</h1>
+        <Show when={sessions().length > 0}>
+          <button class="quiet-button" onClick={exportSessions}>
+            <Icon name="download" />Export<span class="visually-hidden"> all sessions for a spreadsheet</span>
+          </button>
+        </Show>
+      </header>
 
-                {/* Summary Cards - Always visible on Dashboard */}
-                <Show when={activeTab() === 'dashboard'}>
-                    <SummaryCards />
-                </Show>
-
-                {/* Tabs */}
-                <div class="flex justify-center mb-6 overflow-x-auto">
-                    <div class="bg-gray-800 p-1 rounded-lg inline-flex whitespace-nowrap">
-                        <button
-                            onClick={() => setActiveTab('dashboard')}
-                            class={`px-4 md:px-6 py-2 rounded-md transition-colors text-sm md:text-base font-medium ${activeTab() === 'dashboard'
-                                ? 'bg-blue-600 text-white shadow'
-                                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-                                }`}
-                        >
-                            Dashboard
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('history')}
-                            class={`px-4 md:px-6 py-2 rounded-md transition-colors text-sm md:text-base font-medium ${activeTab() === 'history'
-                                ? 'bg-blue-600 text-white shadow'
-                                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-                                }`}
-                        >
-                            History
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('trends')}
-                            class={`px-4 md:px-6 py-2 rounded-md transition-colors text-sm md:text-base font-medium ${activeTab() === 'trends'
-                                ? 'bg-blue-600 text-white shadow'
-                                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-                                }`}
-                        >
-                            Trends
-                        </button>
-                        <button
-                            onClick={() => setActiveTab('export')}
-                            class={`px-4 md:px-6 py-2 rounded-md transition-colors text-sm md:text-base font-medium ${activeTab() === 'export'
-                                ? 'bg-blue-600 text-white shadow'
-                                : 'text-gray-400 hover:text-white hover:bg-gray-700'
-                                }`}
-                        >
-                            Export
-                        </button>
-                    </div>
-                </div>
-
-                {/* Tab Content */}
-                <div class="flex-1 overflow-hidden flex flex-col">
-                    <Show when={activeTab() === 'dashboard'}>
-                        <div class="space-y-8">
-                            <ProgressGraph />
-                            <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
-                                <h3 class="text-xl font-bold text-white mb-4">Recent Activity</h3>
-                                <p class="text-gray-400 mb-4">Your most recent sessions. Switch to the <strong>History</strong> tab for a full log.</p>
-                                {/* We reuse SessionHistory but limit height via CSS or container if needed, 
-                     but for now let's just show it. Ideally we'd pass a 'limit' prop. 
-                     For this iteration, we'll just show the graph and maybe a tip. 
-                     Actually, let's just show the graph here to keep it clean as requested. */}
-                            </div>
-                        </div>
-                    </Show>
-
-                    <Show when={activeTab() === 'history'}>
-                        <SessionHistory />
-                    </Show>
-
-                    <Show when={activeTab() === 'trends'}>
-                        <div class="space-y-8">
-                            <TrendsAnalysis />
-                            <div class="bg-gray-800 p-6 rounded-lg shadow-lg">
-                                <h3 class="text-xl font-bold text-white mb-4">About Trends</h3>
-                                <p class="text-gray-300">
-                                    This chart shows your average performance across different modalities (Position, Sound, Color, etc.).
-                                    Use this to identify your strengths and weaknesses. A balanced profile is ideal for Dual N-Back training.
-                                </p>
-                            </div>
-                        </div>
-                    </Show>
-
-                    <Show when={activeTab() === 'export'}>
-                        <div class="flex justify-center items-center h-full">
-                            <DataExport />
-                        </div>
-                    </Show>
-                </div>
-            </div>
+      <Show when={sessions().length > 0} fallback={
+        <div class="no-sessions">
+          <h2>No sessions yet</h2>
+          <p class="hint">Finish a session and your progress will show up here.</p>
+          <button class="primary-button" onClick={props.onBack}>Go to training</button>
         </div>
-    );
+      }>
+        <SummaryCards sessions={sessions()} level={profile()!.currentNBackLevel} />
+
+        <section>
+          <h2>Average level per day</h2>
+          <ProgressGraph days={dailyLevels(sessions())} />
+        </section>
+
+        <section>
+          <h2>Average score by type</h2>
+          <ul class="type-scores">
+            <For each={averages()}>
+              {({ modality, average }) => (
+                <li>
+                  <span class="row-label"><Icon name={modality} />{MODALITY_INFO[modality].label}</span>
+                  <span class="bar"><span style={{ width: `${average}%` }} /></span>
+                  <span class="bar-value">{Math.round(average)}%</span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Sessions</h2>
+          <SessionHistory sessions={sessions()} />
+        </section>
+      </Show>
+    </main>
+  );
 };
 
 export default StatisticsScreen;
-// Force rebuild

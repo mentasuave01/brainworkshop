@@ -1,163 +1,138 @@
-import { onMount, onCleanup } from 'solid-js';
+import { For, Show, onCleanup, onMount } from 'solid-js';
 import { gameStore, gameActions } from '../stores/gameStore';
 import { audioSystem } from '../utils/audioSystem';
 import { musicSystem } from '../utils/musicSystem';
 import { debugLogger } from '../utils/debugLogger';
-import { GAME_MODE_CONFIGS } from '../types';
+import { sessionSeconds, totalCounts } from '../utils/history';
+import { MODALITY_INFO, shortModeName } from '../utils/modalities';
+import { usesEnter } from '../utils/keyboard';
+import { GAME_MODE_CONFIGS, MAX_LEVEL, type Session } from '../types';
+import { Icon } from './Icons';
 import './ResultScreen.css';
 
+/** What the result means for the next session */
+function outcomeText(session: Session, strikes: number): { title: string; detail: string } {
+  const { increaseThreshold, maintainThreshold, decreaseStrikes } = session.config;
+  const next = `${session.nextLevel}-back`;
+
+  switch (session.levelOutcome) {
+    case 'up':
+      return { title: 'Level up', detail: `Your next session is ${next}.` };
+    case 'down':
+      return { title: `Back to ${next}`, detail: 'A step down to build it up again.' };
+    case 'strike':
+      return {
+        title: `Staying at ${next}`,
+        detail: `Weak session ${strikes} of ${decreaseStrikes} (below ${maintainThreshold}%). After ${decreaseStrikes}, the level goes down.`,
+      };
+    case 'fixed':
+      return { title: 'Session complete', detail: `Your level is fixed at ${next}.` };
+    default:
+      return session.nBackLevel >= MAX_LEVEL && session.totalScore >= increaseThreshold
+        ? { title: 'Top level passed', detail: `${next} is the highest level.` }
+        : { title: `Staying at ${next}`, detail: `Score ${increaseThreshold}% or more to level up.` };
+  }
+}
+
 const ResultScreen = () => {
-  const session = () => gameStore.currentSession;
+  let heading!: HTMLHeadingElement;
+
+  // This screen is only shown after a finished session
+  const session = () => gameStore.currentSession!;
   const profile = () => gameActions.getActiveProfile();
+  const outcome = () => outcomeText(session(), profile()?.strikeCount ?? 0);
+  const totals = () => totalCounts(session().counts);
+  const percent = (score: number | undefined) => (score === undefined ? '–' : `${Math.round(score)}%`);
+
+  const playAgain = () => {
+    debugLogger.logButtonPress('Play again');
+    gameActions.startNewSession();
+  };
+
+  const goHome = () => {
+    debugLogger.logButtonPress('Home');
+    gameActions.returnToTitleScreen();
+  };
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (e.repeat) return;
+    if (e.key === 'Enter' && !usesEnter(e)) playAgain();
+    if (e.key === 'Escape') goHome();
+  };
 
   onMount(() => {
-    const s = session();
-    if (s && s.totalScore >= 80) {
-      audioSystem.playApplause();
-    }
+    window.addEventListener('keydown', handleKeyDown);
+    heading.focus();
 
-    // Play music if enabled
-    const p = profile();
-    if (p && p.config.useMusic) {
+    if (session().totalScore >= session().config.increaseThreshold) audioSystem.playApplause();
+
+    const config = profile()?.config;
+    if (config) {
+      musicSystem.setEnabled(config.useMusic);
+      musicSystem.setVolume(config.musicVolume);
       const categories = ['advance', 'good', 'great'] as const;
-      const category = categories[Math.floor(Math.random() * categories.length)];
-      musicSystem.play(category);
+      musicSystem.play(categories[Math.floor(Math.random() * categories.length)]);
     }
   });
 
   onCleanup(() => {
+    window.removeEventListener('keydown', handleKeyDown);
     musicSystem.stop();
   });
 
-  const handleContinue = () => {
-    debugLogger.logButtonPress('Next Session');
-    gameActions.startNewSession(session()?.gameMode, gameStore.isManualMode);
-  };
-
-  const handleBackToMenu = () => {
-    debugLogger.logButtonPress('Back to Menu');
-    gameActions.returnToTitleScreen();
-  };
-
-  const getScoreColor = (score: number) => {
-    if (score >= 80) return '#4CAF50';
-    if (score >= 50) return '#FFC107';
-    return '#f44336';
-  };
-
-  const getDuration = () => {
-    const s = session();
-    if (s?.endTime && s?.startTime) {
-      return Math.floor((s.endTime - s.startTime) / 1000);
-    }
-    return 0;
-  };
-
-  const getMatchesText = () => {
-    const s = session();
-    if (!s) return '0 / 0';
-
-    const modalities = GAME_MODE_CONFIGS[s.gameMode].modalities;
-    let totalMatches = 0;
-    let correctMatches = 0;
-
-    for (const trial of s.trials) {
-      if (trial.index < s.nBackLevel) continue;
-
-      const checkModality = (shouldMatch: boolean | undefined, match: boolean | null | undefined) => {
-        if (shouldMatch === true) {
-          totalMatches++;
-          if (match === true) {
-            correctMatches++;
-          }
-        }
-      };
-
-      if (modalities.includes('position')) checkModality(trial.positionShouldMatch, trial.positionMatch);
-      if (modalities.includes('sound')) checkModality(trial.soundShouldMatch, trial.soundMatch);
-      if (modalities.includes('color')) checkModality(trial.colorShouldMatch, trial.colorMatch);
-      if (modalities.includes('visual')) checkModality(trial.visualShouldMatch, trial.visualMatch);
-      if (modalities.includes('shape')) checkModality(trial.shapeShouldMatch, trial.shapeMatch);
-
-      if (s.gameMode.includes('arithmetic')) {
-        if (trial.arithmeticCorrectAnswer) {
-          totalMatches++;
-          if (trial.arithmeticAnswer === trial.arithmeticCorrectAnswer) {
-            correctMatches++;
-          }
-        }
-      }
-    }
-
-    return `${correctMatches} / ${totalMatches}`;
-  };
-
   return (
-    <div class="result-screen">
+    <main class="page result">
+      <p class="result-context">
+        {shortModeName(session().gameMode)} {session().nBackLevel}-back, {sessionSeconds(session())} seconds
+      </p>
+      <p class="result-score" classList={{ passed: session().totalScore >= session().config.increaseThreshold }}>
+        {percent(session().totalScore)}
+      </p>
+      <h1 ref={heading} tabindex="-1">{outcome().title}</h1>
+      <p class="result-detail">{outcome().detail}</p>
 
-      <div class="results-container">
-
-
-        <div class="scores">
-          <div class="total-score" style={{ color: getScoreColor(session()?.totalScore || 0) }}>
-            <div class="score-value">{session()?.totalScore.toFixed(1)}%</div>
-            <div class="score-label">Total Score</div>
-          </div>
-
-          <div class="modalities">
-
-            {session()?.positionScore !== undefined && (
-              <div class="modality-score">
-                <div class="score-value">{session()!.positionScore!.toFixed(1)}%</div>
-                <div class="score-label">Position</div>
-              </div>
+      <div class="table-scroll">
+        <table class="result-table">
+          <thead>
+            <tr><th></th><th>Found</th><th>Missed</th><th>False alarms</th><th>Score</th></tr>
+          </thead>
+          <tbody>
+            <For each={GAME_MODE_CONFIGS[session().gameMode].modalities}>
+              {(modality) => (
+                <tr>
+                  <th scope="row"><span class="row-label"><Icon name={modality} />{MODALITY_INFO[modality].label}</span></th>
+                  <td>{session().counts?.[modality]?.hits}</td>
+                  <td>{session().counts?.[modality]?.misses}</td>
+                  <td>{session().counts?.[modality]?.falseAlarms}</td>
+                  <td>{percent(session()[`${modality}Score`])}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+          <Show when={totals()}>
+            {(total) => (
+              <tfoot>
+                <tr>
+                  <th scope="row">Total</th>
+                  <td>{total().hits}</td>
+                  <td>{total().misses}</td>
+                  <td>{total().falseAlarms}</td>
+                  <td>{percent(session().totalScore)}</td>
+                </tr>
+              </tfoot>
             )}
-
-            {session()?.soundScore !== undefined && (
-              <div class="modality-score">
-                <div class="score-value">{session()!.soundScore!.toFixed(1)}%</div>
-                <div class="score-label">Sound</div>
-              </div>
-            )}
-
-            {session()?.colorScore !== undefined && (
-              <div class="modality-score">
-                <div class="score-value">{session()!.colorScore!.toFixed(1)}%</div>
-                <div class="score-label">Color</div>
-              </div>
-            )}
-
-            {session()?.arithmeticScore !== undefined && (
-              <div class="modality-score">
-                <div class="score-value">{session()!.arithmeticScore!.toFixed(1)}%</div>
-                <div class="score-label">Arithmetic</div>
-              </div>
-            )}
-
-          </div>
-        </div>
-
-        {!gameStore.isManualMode && (
-          <div class="level-change">
-            <p>Next session: {profile()?.currentNBackLevel}-back</p>
-            {profile()?.strikeCount && profile()!.strikeCount > 0 && (
-              <p class="strikes">Strikes: {profile()?.strikeCount} / {profile()?.config.decreaseStrikes}</p>
-            )}
-          </div>
-        )}
-
-        <div class="session-stats">
-          <p>Matches: {getMatchesText()}</p>
-          <p>Duration: {getDuration()}s</p>
-        </div>
-        <div class="button-group">
-          <button onClick={handleContinue}>Next Session</button>
-          <button onClick={handleBackToMenu}>Back to Menu</button>
-        </div>
+          </Show>
+        </table>
       </div>
+      <Show when={session().config.jaeggiMode}>
+        <p class="hint">With Jaeggi scoring, your weakest type decides the total.</p>
+      </Show>
 
-
-    </div>
+      <div class="result-actions">
+        <button class="primary-button" onClick={playAgain}>Play again</button>
+        <button class="secondary-button" onClick={goHome}>Home</button>
+      </div>
+    </main>
   );
 };
 
