@@ -1,6 +1,7 @@
 import { Show } from 'solid-js';
 import { gameStore, gameActions } from '../stores/gameStore';
 import { CONFIG_LIMITS } from '../utils/config';
+import { sessionLength } from '../utils/gameEngine';
 import type { GameConfig, SoundSet, Theme } from '../types';
 import { NumberField, Segmented, SwitchField } from './Controls';
 import Dialog from './Dialog';
@@ -8,6 +9,7 @@ import './Settings.css';
 
 const Settings = (props: { onClose: () => void }) => {
   const config = () => gameActions.getActiveProfile()!.config;
+  const level = () => gameActions.getActiveProfile()!.currentNBackLevel;
   const update = (changes: Partial<GameConfig>) =>
     gameActions.updateProfileConfig(gameStore.activeProfileId!, changes);
   const limits = CONFIG_LIMITS;
@@ -54,7 +56,8 @@ const Settings = (props: { onClose: () => void }) => {
 
       <div class="settings-group">
         <NumberField
-          label="Trials per session"
+          label="Base trials per session"
+          hint={`Level ${level()} adds ${sessionLength(level(), config()) - config().trialsPerSession}. Higher levels add more.`}
           value={config().trialsPerSession}
           {...limits.trialsPerSession}
           onChange={(trialsPerSession) => update({ trialsPerSession })}

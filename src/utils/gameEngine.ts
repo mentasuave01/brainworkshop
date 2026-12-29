@@ -17,17 +17,16 @@ import {
   MAX_LEVEL,
 } from '../types';
 
-/** Trials that can contain a match in every session, however high the level */
-const MIN_SCORED_TRIALS = 10;
 /** Matches per modality in Jaeggi mode */
 const JAEGGI_MATCHES = 4;
 
 /**
- * Number of trials in a session. The first n have nothing to match, so short
- * sessions grow at high levels.
+ * Number of trials in a session, as in the original Brain Workshop: the
+ * configured base plus n in Jaeggi mode, or plus n² in Standard mode. The first
+ * n have nothing to match, so at least the base number of trials always count.
  */
 export function sessionLength(nBackLevel: number, config: GameConfig): number {
-  return Math.max(config.trialsPerSession, nBackLevel + MIN_SCORED_TRIALS);
+  return config.trialsPerSession + (config.jaeggiMode ? nBackLevel : nBackLevel ** 2);
 }
 
 /**
