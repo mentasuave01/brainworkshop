@@ -130,7 +130,8 @@ describe('storage', () => {
         stored.set(PROFILES, JSON.stringify([broken]));
         gameActions.loadFromLocalStorage();
         gameActions.startNewSession();
-        expect(gameStore.currentSession!.trials).toHaveLength(20);
+        const { nBackLevel, trials } = gameStore.currentSession!;
+        expect(trials).toHaveLength(20 + nBackLevel);
     });
 
     it('keeps a copy of data it cannot read', () => {

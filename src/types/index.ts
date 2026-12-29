@@ -25,7 +25,7 @@ export interface GameConfig {
   theme: Theme;
 
   // Game settings
-  trialsPerSession: number;
+  trialsPerSession: number; // base number, see sessionLength() for the level's share
   timePerTrial: number; // in milliseconds
   stimulusDuration: number; // in milliseconds
 

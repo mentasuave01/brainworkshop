@@ -144,7 +144,8 @@ brainworkshop/
 The game generates random sequences with controlled match patterns:
 - Standard: ~25% match probability per modality, with at least one match each
 - Jaeggi: Exactly 4 matches per modality; position and sound share 2 of them
-- Sessions always have at least 10 trials that can match, so short sessions grow at high levels
+- Sessions get longer with the level, as in the original: 20 + n trials in Jaeggi mode and 20 + n² in
+  Standard mode. The 20 is the "Base trials per session" setting
 
 #### Scoring System
 
@@ -167,7 +168,7 @@ Default configuration can be modified in `src/types/index.ts`:
 
 ```typescript
 export const DEFAULT_CONFIG: GameConfig = {
-  trialsPerSession: 20,
+  trialsPerSession: 20, // base number, sessions add n (Jaeggi) or n² (Standard)
   timePerTrial: 3000, // milliseconds
   increaseThreshold: 80, // percentage
   maintainThreshold: 50, // percentage

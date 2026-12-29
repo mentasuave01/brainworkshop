@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'bun:test';
-import { calculateSessionScore, countResponses, determineNextLevel, generateTrials } from './gameEngine';
+import { calculateSessionScore, countResponses, determineNextLevel, generateTrials, sessionLength } from './gameEngine';
 import { DEFAULT_CONFIG, GAME_MODE_CONFIGS, MAX_LEVEL, PLAYABLE_MODES } from '../types';
 import type { GameConfig, GameMode, Session, Trial } from '../types';
 
@@ -179,6 +179,27 @@ const answerPerfectly = (trial: Trial) => {
 const pressEverything = (trial: Trial) => {
     trial.positionMatch = trial.soundMatch = trial.colorMatch = trial.shapeMatch = true;
 };
+
+describe('Session length', () => {
+    const lengths = (config: Partial<GameConfig>) =>
+        [1, 2, 3, 4, 9].map((level) => {
+            const length = sessionLength(level, { ...DEFAULT_CONFIG, ...config });
+            expect(play('dual-nback', level, config).trials).toHaveLength(length);
+            return length;
+        });
+
+    it('adds n trials in Jaeggi mode', () => {
+        expect(lengths({ jaeggiMode: true })).toEqual([21, 22, 23, 24, 29]);
+    });
+
+    it('adds n² trials in Standard mode', () => {
+        expect(lengths({ jaeggiMode: false })).toEqual([21, 24, 29, 36, 101]);
+    });
+
+    it('starts from the configured number of trials', () => {
+        expect(lengths({ jaeggiMode: true, trialsPerSession: 10 })).toEqual([11, 12, 13, 14, 19]);
+    });
+});
 
 describe('Match generation', () => {
     for (const mode of PLAYABLE_MODES) {

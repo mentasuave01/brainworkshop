@@ -64,7 +64,7 @@ This is a complete TypeScript + Solid.js port of Brain Workshop that runs in the
 ### Settings & Configuration
 - [x] Settings panel/screen
 - [x] Adjust game configuration options:
-  - [x] Trials per session
+  - [x] Base trials per session
   - [x] Time per trial
   - [x] Threshold values
   - [x] Sound set selection
@@ -137,7 +137,7 @@ bun run preview
    - Start session or manual mode
 
 2. **Game Session**
-   - 20 trials (default)
+   - 20 + n trials in Jaeggi mode, 20 + n² in Standard mode (default)
    - 3 seconds per trial (default)
    - Visual grid shows position
    - Audio plays sound
